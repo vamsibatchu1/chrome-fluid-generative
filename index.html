@@ -747,21 +747,35 @@
         spine.push({ x: tx, y: ty, z: tz, rad, flat, twist });
       }
 
-      // Recenter exact centroid to origin
+      // Recenter exact centroid to origin & normalize bounding radius so sculpture ALWAYS frames cleanly!
       let mx = 0, my = 0, mz = 0;
       for (let i = 0; i < NUM_SPINE; i++) { mx += spine[i].x; my += spine[i].y; mz += spine[i].z; }
       mx /= NUM_SPINE; my /= NUM_SPINE; mz /= NUM_SPINE;
-      for (let i = 0; i < NUM_SPINE; i++) { spine[i].x -= mx; spine[i].y -= my; spine[i].z -= mz; }
+      let maxExtent = 0.01;
+      for (let i = 0; i < NUM_SPINE; i++) {
+        spine[i].x -= mx; spine[i].y -= my; spine[i].z -= mz;
+        const ext = Math.hypot(spine[i].x, spine[i].y, spine[i].z) + spine[i].rad;
+        if (ext > maxExtent) maxExtent = ext;
+      }
+      const normScale = 1.46 / maxExtent;
+      for (let i = 0; i < NUM_SPINE; i++) {
+        spine[i].x *= normScale;
+        spine[i].y *= normScale;
+        spine[i].z *= normScale;
+        spine[i].rad = clamp(spine[i].rad * normScale, 0.28, 0.50);
+        // Keep cross-section plush & voluptuous (never flat sharp ribbon edges!)
+        spine[i].flat = clamp(spine[i].flat * 0.65, 0.10, 0.22);
+      }
 
       return {
         seed,
         name,
         archIdx,
         spine,
-        fluteAmp: rand(0.035, 0.058), // Signature silky parallel belly folds like IMG_0142.jpeg!
-        fluteFreq: Math.floor(rand(3, 5)),
+        fluteAmp: rand(0.014, 0.024), // Subtle buttery liquid undulations (never crumpled!)
+        fluteFreq: 3.0,
         flutePhase: rand(0, Math.PI * 2),
-        lightRigAngle: rand(-0.45, 0.45)
+        lightRigAngle: rand(-0.38, 0.38)
       };
     }
 
@@ -782,15 +796,15 @@
         this.cam = {
           yaw: 0,
           pitch: 0,
-          dist: 4.55,
+          dist: 5.55,
           targetYaw: 0,
           targetPitch: 0,
-          targetDist: 4.55,
-          pos: [0, 0, 4.55],
+          targetDist: 5.55,
+          pos: [0, 0, 5.55],
           right: [1, 0, 0],
           up: [0, 1, 0],
           fwd: [0, 0, -1],
-          fovRad: (36 * Math.PI) / 180,
+          fovRad: (35 * Math.PI) / 180,
           aspect: 1.77
         };
 
@@ -800,21 +814,22 @@
         this.reformTimer = 0;
         this.sculpture = null;
 
-        this.fluteAmp = 0.045;
-        this.fluteFreq = 4.0;
+        this.fluteAmp = 0.018;
+        this.fluteFreq = 3.0;
         this.flutePhase = 0.0;
         this.lightRigAngle = 0.0;
 
-        // Layer 1: 20 coupled 3D spine nodes with plastic-elastic liquid memory
+        // Layer 1: 20 coupled 3D spine nodes with plastic-elastic liquid memory + Bishop frame
         this.nodes = [];
         for (let i = 0; i < NUM_SPINE; i++) {
           this.nodes.push({
             x: 0, y: 0, z: 0,
             vx: 0, vy: 0, vz: 0,
-            bx: 0, by: 0, bz: 0,   // Generative target
-            px: 0, py: 0, pz: 0,   // Persistent plastic memory offset
+            bx: 0, by: 0, bz: 0,
+            px: 0, py: 0, pz: 0,
+            nx: 1, ny: 0, nz: 0, // Rotation-minimizing Parallel-Transport (Bishop) normal!
             rad: 0.4, brad: 0.4,
-            flat: 0.25, bflat: 0.25,
+            flat: 0.16, bflat: 0.16,
             twist: 0, btwist: 0,
             restLenNext: 0.35
           });
@@ -825,7 +840,7 @@
         this.waveH = new Float32Array(N);
         this.wavePrev = new Float32Array(N);
         this.waveNext = new Float32Array(N);
-        this.waveTexBytes = new Uint8Array(N * 4); // Uploaded cleanly as RGBA8 to WebGL2
+        this.waveTexBytes = new Uint8Array(N * 4);
 
         this.pointer = {
           active: false,
@@ -839,8 +854,96 @@
           hitV: 0,
           hitPos: [0, 0, 0],
           grabIdx: -1,
-          grabDepth: 4.55
+          grabDepth: 5.55
         };
+      }
+
+      // Computes an exact twist-free closed-loop Parallel-Transport (Bishop) Frame around the spine.
+      // Eliminates 100% of 180-degree frame flips, pinched flanges, and candy-wrapper kinks!
+      computeBishopFrames() {
+        const N = NUM_SPINE;
+        const tx = new Float32Array(N), ty = new Float32Array(N), tz = new Float32Array(N);
+        const nx = new Float32Array(N), ny = new Float32Array(N), nz = new Float32Array(N);
+
+        // 1. Compute smooth unit tangents
+        for (let i = 0; i < N; i++) {
+          const prev = this.nodes[(i - 1 + N) % N];
+          const next = this.nodes[(i + 1) % N];
+          let dx = next.x - prev.x, dy = next.y - prev.y, dz = next.z - prev.z;
+          const len = Math.hypot(dx, dy, dz) || 1;
+          tx[i] = dx / len; ty[i] = dy / len; tz[i] = dz / len;
+        }
+
+        // 2. Seed initial frame vector perpendicular to T[0] (temporally coherent with previous frame!)
+        let sx = this.nodes[0].nx, sy = this.nodes[0].ny, sz = this.nodes[0].nz;
+        let dot0 = sx * tx[0] + sy * ty[0] + sz * tz[0];
+        sx -= tx[0] * dot0; sy -= ty[0] * dot0; sz -= tz[0] * dot0;
+        let slen = Math.hypot(sx, sy, sz);
+        if (slen < 1e-3) {
+          // Pick least-aligned world axis
+          if (Math.abs(tx[0]) < 0.8) { sx = 1; sy = 0; sz = 0; }
+          else { sx = 0; sy = 1; sz = 0; }
+          dot0 = sx * tx[0] + sy * ty[0] + sz * tz[0];
+          sx -= tx[0] * dot0; sy -= ty[0] * dot0; sz -= tz[0] * dot0;
+          slen = Math.hypot(sx, sy, sz) || 1;
+        }
+        nx[0] = sx / slen; ny[0] = sy / slen; nz[0] = sz / slen;
+
+        // 3. Parallel-transport frame around the closed loop via minimal Rodrigues rotation
+        const transport = (ax, ay, az, bx, by, bz, vx, vy, vz) => {
+          const cx = ay * bz - az * by;
+          const cy = az * bx - ax * bz;
+          const cz = ax * by - ay * bx;
+          const s = Math.hypot(cx, cy, cz);
+          const c = clamp(ax * bx + ay * by + az * bz, -1, 1);
+          if (s < 1e-5) {
+            // Re-orthogonalize cleanly
+            const d = vx * bx + vy * by + vz * bz;
+            let rx = vx - bx * d, ry = vy - by * d, rz = vz - bz * d;
+            const rl = Math.hypot(rx, ry, rz) || 1;
+            return [rx / rl, ry / rl, rz / rl];
+          }
+          const kx = cx / s, ky = cy / s, kz = cz / s;
+          // Rodrigues rotation of v around k by angle atan2(s, c)
+          const kdv = kx * vx + ky * vy + kz * vz;
+          const kxvX = ky * vz - kz * vy;
+          const kxvY = kz * vx - kx * vz;
+          const kxvZ = kx * vy - ky * vx;
+          let rx = vx * c + kxvX * s + kx * kdv * (1 - c);
+          let ry = vy * c + kxvY * s + ky * kdv * (1 - c);
+          let rz = vz * c + kxvZ * s + kz * kdv * (1 - c);
+          // Re-orthogonalize against b
+          const d = rx * bx + ry * by + rz * bz;
+          rx -= bx * d; ry -= by * d; rz -= bz * d;
+          const rl = Math.hypot(rx, ry, rz) || 1;
+          return [rx / rl, ry / rl, rz / rl];
+        };
+
+        for (let i = 0; i < N - 1; i++) {
+          const [rx, ry, rz] = transport(tx[i], ty[i], tz[i], tx[i + 1], ty[i + 1], tz[i + 1], nx[i], ny[i], nz[i]);
+          nx[i + 1] = rx; ny[i + 1] = ry; nz[i + 1] = rz;
+        }
+
+        // 4. Close the loop seamlessly: measure holonomy angle between transported N[N-1]->0 and N[0]
+        const [endX, endY, endZ] = transport(tx[N - 1], ty[N - 1], tz[N - 1], tx[0], ty[0], tz[0], nx[N - 1], ny[N - 1], nz[N - 1]);
+        const bx0 = ty[0] * nz[0] - tz[0] * ny[0];
+        const by0 = tz[0] * nx[0] - tx[0] * nz[0];
+        const bz0 = tx[0] * ny[0] - ty[0] * nx[0];
+        const cosHol = clamp(endX * nx[0] + endY * ny[0] + endZ * nz[0], -1, 1);
+        const sinHol = endX * bx0 + endY * by0 + endZ * bz0;
+        const holonomy = Math.atan2(sinHol, cosHol);
+
+        // Distribute -holonomy linearly around the loop so u=0 and u=1 match with 0.0000° seam!
+        for (let i = 0; i < N; i++) {
+          const corr = -holonomy * (i / N);
+          const cc = Math.cos(corr), ss = Math.sin(corr);
+          const bxi = ty[i] * nz[i] - tz[i] * ny[i];
+          const byi = tz[i] * nx[i] - tx[i] * nz[i];
+          const bzi = tx[i] * ny[i] - ty[i] * nx[i];
+          this.nodes[i].nx = nx[i] * cc + bxi * ss;
+          this.nodes[i].ny = ny[i] * cc + byi * ss;
+          this.nodes[i].nz = nz[i] * cc + bzi * ss;
+        }
       }
 
       loadSculpture(sc, isInitial = false) {
@@ -883,6 +986,8 @@
           const b = sc.spine[(i + 1) % NUM_SPINE];
           this.nodes[i].restLenNext = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
         }
+
+        this.computeBishopFrames();
 
         // Inject a graceful concentric fluid ripple on reform
         this.injectWaveImpulse(0.25, 0.25, 0.08);
@@ -1292,6 +1397,8 @@
           totalDeform += Math.hypot(n.px, n.py, n.pz);
         }
 
+        this.computeBishopFrames();
+
         this.flux = lerp(this.flux, totalSpeed / NUM_SPINE, 0.16);
         this.deformRatio = clamp((totalDeform / NUM_SPINE) / 0.30, 0, 1);
         ptr.velNdcX *= 0.62;
@@ -1301,8 +1408,8 @@
 
     // =========================================================================
     // 4. WEBGL2 SHADERS:
-    //    (A) PROCEDURAL 512x512x6 MONOCHROME STUDIO SOFTBOX HDRI CUBEMAP BAKER
-    //    (B) 18,432-TRIANGLE GPU-DISPLACED CHROME MANIFOLD + 4x MSAA
+    //    (A) PROCEDURAL 512x512x6 LUXURY MONOCHROME STUDIO SOFTBOX CUBEMAP BAKER
+    //    (B) 20,480-TRIANGLE GPU-DISPLACED CHROME MANIFOLD + BISHOP FRAME + 4x MSAA
     // =========================================================================
     const VS_QUAD = `#version 300 es
     precision highp float;
@@ -1313,8 +1420,9 @@
       gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
     }`;
 
-    // Pre-bakes a razor-clean, 100% pure monochrome platinum/chrome studio photography HDRI
-    // ZERO yellow, ZERO brown mud, ZERO polar artifacts — modeled directly after Cinema4D/Octane studio rigs!
+    // Pre-bakes a lush, uncluttered Cinema4D / Octane monochrome studio softbox HDRI:
+    // Broad creamy softboxes with velvety silver-to-obsidian gradients, clean dark negative-fill flags,
+    // ZERO yellow, ZERO busy crisscrossing grid lines — directly matching IMG_0142.jpeg!
     const FS_BAKE_STUDIO_CUBE = `#version 300 es
     precision highp float;
     in vec2 vUv;
@@ -1340,97 +1448,83 @@
       vec2 p = abs(q) - b;
       float dist = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0);
       float mask = smoothstep(feather, -feather, dist);
-      vec2 nq = q / (b + 0.08);
-      float grad = pow(clamp(1.0 - 0.38 * dot(nq, nq), 0.22, 1.0), 1.25);
-      return mask * grad * smoothstep(0.04, 0.22, facing);
+      vec2 nq = q / (b + 0.14);
+      float grad = pow(clamp(1.0 - 0.42 * dot(nq, nq), 0.25, 1.0), 1.3);
+      return mask * grad * smoothstep(0.04, 0.24, facing);
     }
 
     void main() {
       vec3 d = cubeDir(uFace, vUv);
 
-      // Pitch-black negative-fill studio tent (~65% pure obsidian for luxury chrome contrast)
-      vec3 col = vec3(0.004, 0.0045, 0.0052);
+      // Pure pitch-black negative-fill studio tent (~65% obsidian for luxury chrome depth)
+      vec3 col = vec3(0.003, 0.0035, 0.0042);
 
-      // Silky dark-gunmetal cyclorama horizon band (gives 3D liquid volume in dark chrome folds)
-      float cyc = exp(-pow((d.y + 0.04) * 3.8, 2.0));
-      col += vec3(0.085, 0.090, 0.098) * cyc * (0.45 + 0.55 * smoothstep(-0.6, 0.8, d.z));
+      // Silky dark-platinum studio horizon sweep (gives lush 3D liquid form in shadowed curves)
+      float cyc = exp(-pow((d.y + 0.08) * 3.2, 2.0));
+      col += vec3(0.075, 0.080, 0.088) * cyc * (0.40 + 0.60 * smoothstep(-0.5, 0.85, d.z));
 
-      // RAZOR-SHARP ARCHITECTURAL STUDIO LED TUBES
-      // (Produces those iconic parallel silver-white liquid contour lines hugging curved folds in IMG_0142.jpeg!)
-      float tube1 = exp(-pow((d.y - 0.22) * 32.0, 2.0)) * smoothstep(-0.25, 0.45, d.z);
-      float tube2 = exp(-pow((d.y + 0.19) * 36.0, 2.0)) * smoothstep(-0.10, 0.55, -d.x * 0.7 + d.z * 0.7);
-      float tube3 = exp(-pow((d.y + 0.48) * 30.0, 2.0)) * smoothstep(-0.35, 0.50, d.z);
-      col += vec3(0.95, 0.97, 1.00) * tube1 * 1.15;
-      col += vec3(0.84, 0.88, 0.93) * tube2 * 0.95;
-      col += vec3(0.92, 0.95, 1.00) * tube3 * 0.85;
+      // ONE delicate sleek silver studio horizon rim ribbon (gives refined liquid contour lines without clutter!)
+      float rimBand = exp(-pow((d.y + 0.34) * 26.0, 2.0)) * smoothstep(-0.20, 0.65, d.z);
+      col += vec3(0.88, 0.91, 0.96) * rimBand * 0.88;
 
-      // 1. HERO OVERHEAD SOFTBOX (broad velvety liquid-white highlight across top crest)
-      vec3 cTop = normalize(vec3(-0.14, 0.86, 0.49));
+      // 1. HERO OVERHEAD STUDIO SOFTBOX — broad, creamy, uninterrupted liquid-white top crest!
+      vec3 cTop = normalize(vec3(-0.16, 0.84, 0.52));
       vec3 uTop = normalize(cross(vec3(0.0, 0.0, 1.0), cTop));
       vec3 vTop = cross(cTop, uTop);
-      float bTop = softbox(d, cTop, uTop, vTop, 0.52, 0.20, 0.028);
-      // Crisp dark studio frame bar cutting across upper softbox for realistic studio photography structure
-      float mullion = 1.0 - 0.82 * exp(-pow((dot(d, vTop) - 0.08) * 44.0, 2.0));
-      col += vec3(0.98, 0.99, 1.00) * bTop * mullion * 1.65;
+      float bTop = softbox(d, cTop, uTop, vTop, 0.62, 0.28, 0.065);
+      col += vec3(0.98, 0.99, 1.00) * bTop * 1.95;
 
-      // 2. LOWER-FRONT SWEEPING CRESCENT SOFTBOX (bold curved white reflection on lower belly)
-      vec3 cLow = normalize(vec3(-0.22, -0.58, 0.78));
-      vec3 uLow = normalize(vec3(0.92, -0.22, 0.32));
+      // 2. LOWER-FRONT SWEEPING CRESCENT SOFTBOX (bold sculpted white liquid curve on lower belly)
+      vec3 cLow = normalize(vec3(-0.20, -0.58, 0.79));
+      vec3 uLow = normalize(vec3(0.93, -0.20, 0.30));
       vec3 vLow = normalize(cross(cLow, uLow));
       uLow = cross(vLow, cLow);
-      float bLow = softbox(d, cLow, uLow, vLow, 0.48, 0.15, 0.022);
-      // Dark oval negative-fill flag inside the lower reflection (signature of IMG_0142.jpeg!)
-      float flag = 1.0 - 0.92 * smoothstep(0.11, 0.035, length(vec2(dot(d, uLow) + 0.15, (dot(d, vLow) + 0.01) * 1.85)));
-      col += vec3(0.97, 0.98, 1.00) * bLow * flag * 1.55;
+      float bLow = softbox(d, cLow, uLow, vLow, 0.56, 0.19, 0.048);
+      // Clean dark oval studio flag inside the lower curve (iconic signature of IMG_0142.jpeg!)
+      float flag = 1.0 - 0.92 * smoothstep(0.13, 0.045, length(vec2(dot(d, uLow) + 0.14, (dot(d, vLow) + 0.02) * 1.75)));
+      col += vec3(0.97, 0.98, 1.00) * bLow * flag * 1.75;
 
-      // 3. RIGHT-SIDE CRISP PLATINUM-SILVER VERTICAL SOFTBOX
-      vec3 cRight = normalize(vec3(0.88, 0.15, 0.45));
-      vec3 vRight = normalize(vec3(-0.14, 0.98, -0.09));
+      // 3. RIGHT-SIDE CRISP PLATINUM-SILVER RIM SOFTBOX
+      vec3 cRight = normalize(vec3(0.89, 0.14, 0.43));
+      vec3 vRight = normalize(vec3(-0.12, 0.98, -0.09));
       vec3 uRight = normalize(cross(vRight, cRight));
       vRight = cross(cRight, uRight);
-      float bRight = softbox(d, cRight, uRight, vRight, 0.10, 0.48, 0.020);
-      col += vec3(0.90, 0.95, 1.00) * bRight * 1.70;
+      float bRight = softbox(d, cRight, uRight, vRight, 0.12, 0.52, 0.036);
+      col += vec3(0.92, 0.96, 1.00) * bRight * 1.80;
 
-      // 4. LEFT-SIDE CRISP SILVER EDGE KICKER (clean pure-silver rim against #000000 — ZERO yellow!)
-      vec3 cLeft = normalize(vec3(-0.88, 0.12, 0.46));
-      vec3 vLeft = normalize(vec3(0.12, 0.99, -0.06));
+      // 4. LEFT-SIDE CRISP SILVER EDGE KICKER (100% neutral-cool silver, ZERO yellow!)
+      vec3 cLeft = normalize(vec3(-0.88, 0.10, 0.46));
+      vec3 vLeft = normalize(vec3(0.10, 0.99, -0.06));
       vec3 uLeft = normalize(cross(vLeft, cLeft));
       vLeft = cross(cLeft, uLeft);
-      float bLeft = softbox(d, cLeft, uLeft, vLeft, 0.11, 0.44, 0.024);
-      col += vec3(0.94, 0.96, 0.99) * bLeft * 1.45;
+      float bLeft = softbox(d, cLeft, uLeft, vLeft, 0.12, 0.46, 0.042);
+      col += vec3(0.95, 0.97, 1.00) * bLeft * 1.45;
 
-      // 5. BACK-TOP CAVITY STRIP (illuminates inner ring wall & back reflections)
-      vec3 cBack = normalize(vec3(0.18, 0.56, -0.81));
+      // 5. BACK-TOP CAVITY SOFTBOX (silky highlights inside central hollow & rear wall)
+      vec3 cBack = normalize(vec3(0.16, 0.58, -0.80));
       vec3 uBack = normalize(cross(vec3(0.0, 1.0, 0.0), cBack));
       vec3 vBack = cross(cBack, uBack);
-      float bBack = softbox(d, cBack, uBack, vBack, 0.46, 0.14, 0.025);
-      col += vec3(0.95, 0.97, 1.00) * bBack * 1.50;
+      float bBack = softbox(d, cBack, uBack, vBack, 0.50, 0.18, 0.05);
+      col += vec3(0.95, 0.97, 1.00) * bBack * 1.55;
 
-      // 6. LOWER-BACK SILVER REFLECTOR (rich dark-chrome sheen in rear cavities)
-      vec3 cLowBack = normalize(vec3(-0.35, -0.45, -0.82));
-      vec3 uLB = normalize(cross(vec3(0.0, 1.0, 0.0), cLowBack));
-      vec3 vLB = cross(cLowBack, uLB);
-      float bLB = softbox(d, cLowBack, uLB, vLB, 0.42, 0.18, 0.04);
-      col += vec3(0.75, 0.78, 0.84) * bLB * 1.05;
-
-      // 7. SOFT NEUTRAL-SILVER GRADIENT FILL CARDS (prevents harsh flat black jumps, strictly monochrome!)
-      vec3 cFill1 = normalize(vec3(0.45, 0.36, 0.82));
+      // 6. VELVETY SILVER-GRAY STUDIO GRADIENT CARDS (smooth tonal transitions from white -> silver -> obsidian)
+      vec3 cFill1 = normalize(vec3(0.42, 0.42, 0.80));
       vec3 uF1 = normalize(cross(vec3(0.0, 1.0, 0.0), cFill1));
       vec3 vF1 = cross(cFill1, uF1);
-      col += vec3(0.30, 0.32, 0.36) * softbox(d, cFill1, uF1, vF1, 0.45, 0.28, 0.24) * 0.52;
+      col += vec3(0.34, 0.36, 0.40) * softbox(d, cFill1, uF1, vF1, 0.54, 0.34, 0.28) * 0.58;
 
-      vec3 cFill2 = normalize(vec3(-0.62, -0.25, 0.74));
+      vec3 cFill2 = normalize(vec3(-0.58, -0.22, 0.78));
       vec3 uF2 = normalize(cross(vec3(0.0, 1.0, 0.0), cFill2));
       vec3 vF2 = cross(cFill2, uF2);
-      col += vec3(0.26, 0.28, 0.31) * softbox(d, cFill2, uF2, vF2, 0.40, 0.26, 0.22) * 0.45;
+      col += vec3(0.28, 0.30, 0.33) * softbox(d, cFill2, uF2, vF2, 0.48, 0.30, 0.26) * 0.50;
 
-      // Encode soft-compressed HDR into RGBA8 (unpack via pow/scale in chrome shader for lossless bright peaks!)
+      // Soft HDR compression into RGBA8
       vec3 enc = col / (1.0 + col * 0.35);
       fragColor = vec4(clamp(enc, 0.0, 1.0), 1.0);
     }`;
 
-    // GPU Vertex Shader: Evaluates C2-smooth Catmull-Rom closed spine + sculpted elliptical cross-section
-    // + layered glossy belly folds + live 2D fluid wave heightfield + EXACT analytical finite-difference normals!
+    // GPU Vertex Shader: C2 Periodic Cubic B-Spline Spine + Exact Closed-Loop Bishop Frame
+    // (ZERO 180-degree frame flips, ZERO u=0/1 seam, glass-smooth analytical surface normals!)
     const VS_CHROME_MESH = `#version 300 es
     precision highp float;
 
@@ -1441,7 +1535,7 @@
 
     uniform mat4 uViewProj;
     uniform vec4 uSpinePos[NUM_SPINE];  // xyz = pos, w = rad
-    uniform vec4 uSpineMeta[NUM_SPINE]; // x = flat, y = twist
+    uniform vec4 uSpineMeta[NUM_SPINE]; // xyz = Bishop parallel-transport normal, w = flatAmt
     uniform sampler2D uWaveTex;
     uniform float uTime;
     uniform float uFluteAmp;
@@ -1454,9 +1548,7 @@
     out float vInnerMask;
     out float vCurvCrevice;
 
-    // C2-smooth periodic cubic B-spline interpolation around the closed 20-node spine!
-    // Guarantees zero kinks & glass-smooth reflections even under extreme mouse dragging!
-    void sampleSpine(float u, out vec3 pos, out float rad, out float flatAmt, out float twist) {
+    void sampleSpine(float u, out vec3 pos, out float rad, out vec3 frameN, out float flatAmt) {
       float f = fract(u) * float(NUM_SPINE);
       int i1 = int(floor(f));
       float t = f - float(i1);
@@ -1472,89 +1564,87 @@
       float b2 = (1.0 + 3.0 * t + 3.0 * t2 - 3.0 * t3) * (1.0 / 6.0);
       float b3 = t3 * (1.0 / 6.0);
 
-      vec4 p0 = uSpinePos[i0], p1 = uSpinePos[i1], p2 = uSpinePos[i2], p3 = uSpinePos[i3];
-      vec4 p = p0 * b0 + p1 * b1 + p2 * b2 + p3 * b3;
+      vec4 p = uSpinePos[i0] * b0 + uSpinePos[i1] * b1 + uSpinePos[i2] * b2 + uSpinePos[i3] * b3;
       pos = p.xyz;
       rad = p.w;
 
       vec4 m = uSpineMeta[i0] * b0 + uSpineMeta[i1] * b1 + uSpineMeta[i2] * b2 + uSpineMeta[i3] * b3;
-      flatAmt = m.x;
-      twist = m.y;
+      frameN = m.xyz;
+      flatAmt = m.w;
     }
 
     vec3 evalSurface(float u, float v, out float innerMask, out float foldVal) {
-      vec3 cPos; float rad, flatAmt, twist;
-      sampleSpine(u, cPos, rad, flatAmt, twist);
+      vec3 cPos, frameHint; float rad, flatAmt;
+      sampleSpine(u, cPos, rad, frameHint, flatAmt);
 
-      vec3 cNext, cPrev; float rN, fN, tN;
-      sampleSpine(u + 0.008, cNext, rN, fN, tN);
-      sampleSpine(u - 0.008, cPrev, rN, fN, tN);
+      vec3 cNext, cPrev, hN, hP; float rN, fN;
+      sampleSpine(u + 0.008, cNext, rN, hN, fN);
+      sampleSpine(u - 0.008, cPrev, rN, hP, fN);
 
       vec3 T = normalize(cNext - cPrev);
 
-      // Continuous outward radial frame (no twist flip!)
-      vec3 radialHint = cPos;
-      if (length(radialHint) < 0.05) radialHint = vec3(1.0, 0.0, 0.0);
-      vec3 N = normalize(radialHint - T * dot(radialHint, T));
+      // Twist-free orthogonal Bishop frame (NEVER flips!)
+      vec3 N = normalize(frameHint - T * dot(frameHint, T));
       vec3 B = normalize(cross(T, N));
 
       float angV = v * TWO_PI;
       float cv = cos(angV);
       float sv = sin(angV);
 
-      // Inner cavity facing indicator (1.0 on inner wall of central void, 0.0 on outer rim)
-      innerMask = smoothstep(0.15, -0.75, cv);
-
-      // Anisotropic sculpted ribbon cross-section rotating smoothly along spine
-      float ct = cos(twist), st = sin(twist);
-      vec2 ell = vec2(cv * (1.0 + flatAmt * 0.55), sv * (1.0 - flatAmt * 0.32));
+      // Seamless periodic sculpted cross-section (zero 2pi->0 jump!)
+      float angU = u * TWO_PI;
+      float ct = cos(angU + uFlutePhase), st = sin(angU + uFlutePhase);
+      vec2 ell = vec2(cv * (1.0 + flatAmt * 0.48), sv * (1.0 - flatAmt * 0.28));
       vec2 rotEll = vec2(ct * ell.x - st * ell.y, st * ell.x + ct * ell.y);
 
-      // Layered silky liquid-fold fluting along curved contours (signature of IMG_0142.jpeg!)
-      float flute = sin(angV * uFluteFreq + u * TWO_PI * 2.0 + uFlutePhase) * 0.65
-                  + sin(angV * (uFluteFreq + 2.0) - u * TWO_PI * 3.0 + uTime * 0.35) * 0.35;
-      float fluteZone = 0.42 + 0.58 * smoothstep(-0.2, 0.85, -sv * 0.7 + cv * 0.3);
-      float dispFlute = flute * uFluteAmp * fluteZone;
+      // Subtle, buttery liquid-silk undulations (no harsh crumpling!)
+      float flute = sin(angV * uFluteFreq + angU * 2.0 + uFlutePhase) * 0.65
+                  + cos(angV * 2.0 - angU * 3.0 + uTime * 0.32) * 0.35;
+      float dispFlute = flute * uFluteAmp;
 
-      // Subtle living molten mercury breathing undulation
-      float organic = sin(u * TWO_PI * 3.0 + angV * 2.0 + uTime * 0.45) * 0.018
-                    + cos(u * TWO_PI * 2.0 - angV * 3.0 - uTime * 0.32) * 0.012;
+      // Gentle living molten mercury breathing
+      float organic = sin(angU * 3.0 + angV * 2.0 + uTime * 0.42) * 0.012
+                    + cos(angU * 2.0 - angV * 2.0 - uTime * 0.30) * 0.009;
 
-      // Real-time 2D liquid-mercury wave heightfield from mouse/touch interaction!
-      float waveSample = (texture(uWaveTex, vec2(fract(u), fract(v))).r - 0.5) * 0.42 * uRippleAmp;
+      // Real-time 2D liquid-mercury wave heightfield from touch/mouse!
+      float waveSample = (texture(uWaveTex, vec2(fract(u), fract(v))).r - 0.5) * 0.38 * uRippleAmp;
 
       foldVal = dispFlute + waveSample;
-      float finalR = max(0.08, rad + dispFlute + organic + waveSample);
+      float finalR = max(0.12, rad + dispFlute + organic + waveSample);
 
-      return cPos + (N * rotEll.x + B * rotEll.y) * finalR;
+      vec3 offset = (N * rotEll.x + B * rotEll.y) * finalR;
+      vec3 worldP = cPos + offset;
+
+      // Geometric inner-cavity facing factor (1.0 inside central hole, 0.0 on outer rim)
+      vec3 toCenter = normalize(-cPos + vec3(1e-5));
+      innerMask = smoothstep(-0.1, 0.8, dot(normalize(offset), toCenter));
+
+      return worldP;
     }
 
     void main() {
       float innerMask, foldVal;
       vec3 pos = evalSurface(aUV.x, aUV.y, innerMask, foldVal);
 
-      // Exact analytical tangent-space finite differences -> mirror-perfect surface normals!
-      float du = 0.0028;
-      float dv = 0.0055;
+      // Exact analytical tangent-space finite differences -> glass-smooth mirror normals!
+      float du = 0.0026;
+      float dv = 0.0052;
       float tmp1, tmp2;
       vec3 pU1 = evalSurface(aUV.x + du, aUV.y, tmp1, tmp2);
       vec3 pU0 = evalSurface(aUV.x - du, aUV.y, tmp1, tmp2);
       vec3 pV1 = evalSurface(aUV.x, aUV.y + dv, tmp1, tmp2);
       vec3 pV0 = evalSurface(aUV.x, aUV.y - dv, tmp1, tmp2);
 
-      vec3 dPdu = pU1 - pU0;
-      vec3 dPdv = pV1 - pV0;
-      vec3 n = normalize(cross(dPdu, dPdv));
+      vec3 n = normalize(cross(pU1 - pU0, pV1 - pV0));
 
-      // Ensure outward normal orientation
-      vec3 cPos; float r0, f0, t0;
-      sampleSpine(aUV.x, cPos, r0, f0, t0);
+      vec3 cPos, fh; float r0, f0;
+      sampleSpine(aUV.x, cPos, r0, fh, f0);
       if (dot(n, pos - cPos) < 0.0) n = -n;
 
       vWorldPos = pos;
       vNormal = n;
       vInnerMask = innerMask;
-      vCurvCrevice = clamp(-foldVal * 6.5, 0.0, 1.0);
+      vCurvCrevice = clamp(-foldVal * 5.5, 0.0, 1.0);
 
       gl_Position = uViewProj * vec4(pos, 1.0);
     }`;
@@ -1857,10 +1947,10 @@
           this.spinePosBuf[o + 2] = n.z;
           this.spinePosBuf[o + 3] = n.rad;
 
-          this.spineMetaBuf[o] = n.flat;
-          this.spineMetaBuf[o + 1] = n.twist;
-          this.spineMetaBuf[o + 2] = 0;
-          this.spineMetaBuf[o + 3] = 0;
+          this.spineMetaBuf[o] = n.nx;
+          this.spineMetaBuf[o + 1] = n.ny;
+          this.spineMetaBuf[o + 2] = n.nz;
+          this.spineMetaBuf[o + 3] = n.flat;
         }
 
         // Upload tiny 40x20 2D fluid wave heightfield
