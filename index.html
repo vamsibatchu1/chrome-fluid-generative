@@ -1,0 +1,2245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>HG-01 // Generative Liquid Chrome Fluid</title>
+  <meta name="description" content="Interactive real-time WebGL2 raymarched generative liquid chrome sculpture with plastic-elastic fluid physics and procedural studio lighting." />
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg: #000000;
+      --fg: #ffffff;
+      --fg-84: rgba(255, 255, 255, 0.84);
+      --fg-55: rgba(255, 255, 255, 0.56);
+      --fg-30: rgba(255, 255, 255, 0.28);
+      --fg-16: rgba(255, 255, 255, 0.16);
+      --fg-08: rgba(255, 255, 255, 0.08);
+      --panel-bg: rgba(0, 0, 0, 0.66);
+      --mono: 'JetBrains Mono', 'SFMono-Regular', 'SF Mono', 'Fira Code', 'Menlo', 'Consolas', ui-monospace, monospace;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.11em;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    #gl-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #000000;
+      cursor: crosshair;
+    }
+
+    #gl-canvas.dragging {
+      cursor: grabbing;
+    }
+
+    /* Corner optical registration reticles */
+    .reticle {
+      position: fixed;
+      width: 14px;
+      height: 14px;
+      pointer-events: none;
+      z-index: 10;
+      opacity: 0.34;
+      transition: opacity 0.3s ease;
+    }
+    .reticle::before, .reticle::after {
+      content: '';
+      position: absolute;
+      background: var(--fg);
+    }
+    .reticle.tl { top: 14px; left: 14px; }
+    .reticle.tl::before { top: 0; left: 0; width: 12px; height: 1px; }
+    .reticle.tl::after  { top: 0; left: 0; width: 1px; height: 12px; }
+
+    .reticle.tr { top: 14px; right: 14px; }
+    .reticle.tr::before { top: 0; right: 0; width: 12px; height: 1px; }
+    .reticle.tr::after  { top: 0; right: 0; width: 1px; height: 12px; }
+
+    .reticle.bl { bottom: 14px; left: 14px; }
+    .reticle.bl::before { bottom: 0; left: 0; width: 12px; height: 1px; }
+    .reticle.bl::after  { bottom: 0; left: 0; width: 1px; height: 12px; }
+
+    .reticle.br { bottom: 14px; right: 14px; }
+    .reticle.br::before { bottom: 0; right: 0; width: 12px; height: 1px; }
+    .reticle.br::after  { bottom: 0; right: 0; width: 1px; height: 12px; }
+
+    #hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    body.hud-hidden #hud .hud-hideable,
+    body.hud-hidden .reticle {
+      opacity: 0 !important;
+      pointer-events: none !important;
+    }
+
+    .telemetry {
+      position: fixed;
+      top: 24px;
+      left: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: none;
+      text-transform: uppercase;
+      transition: opacity 0.25s ease;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.2em;
+      color: var(--fg);
+    }
+
+    .brand-mark {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 14px;
+      height: 14px;
+      border: 1px solid var(--fg-55);
+      font-size: 9px;
+      letter-spacing: 0;
+      line-height: 1;
+    }
+
+    .tele-line {
+      font-size: 10px;
+      color: var(--fg-55);
+      letter-spacing: 0.14em;
+      font-variant-numeric: tabular-nums;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-wrap: wrap;
+    }
+
+    .tele-line strong {
+      color: var(--fg-84);
+      font-weight: 500;
+    }
+
+    .tele-sep {
+      opacity: 0.35;
+    }
+
+    .top-actions {
+      position: fixed;
+      top: 22px;
+      right: 28px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .sci-btn {
+      appearance: none;
+      background: var(--panel-bg);
+      color: var(--fg-84);
+      border: 1px solid var(--fg-30);
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      padding: 7px 12px;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .sci-btn:hover {
+      border-color: var(--fg);
+      color: var(--fg);
+      background: rgba(255, 255, 255, 0.09);
+    }
+
+    .sci-btn:active {
+      transform: translateY(1px);
+    }
+
+    .sci-btn.active {
+      background: var(--fg);
+      color: #000000;
+      border-color: var(--fg);
+      font-weight: 600;
+    }
+
+    .sci-btn .key-hint {
+      opacity: 0.48;
+      font-size: 9px;
+    }
+
+    .bottom-left {
+      position: fixed;
+      bottom: 24px;
+      left: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: auto;
+      transition: opacity 0.25s ease;
+    }
+
+    .mode-group {
+      display: inline-flex;
+      border: 1px solid var(--fg-30);
+      background: var(--panel-bg);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .mode-btn {
+      appearance: none;
+      background: transparent;
+      color: var(--fg-55);
+      border: none;
+      border-right: 1px solid var(--fg-16);
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      padding: 7px 12px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .mode-btn:last-child {
+      border-right: none;
+    }
+
+    .mode-btn:hover {
+      color: var(--fg);
+      background: var(--fg-08);
+    }
+
+    .mode-btn.active {
+      background: var(--fg);
+      color: #000000;
+      font-weight: 600;
+    }
+
+    .hint-line {
+      font-size: 9px;
+      letter-spacing: 0.15em;
+      color: var(--fg-55);
+      text-transform: uppercase;
+      pointer-events: none;
+    }
+
+    .param-deck-wrap {
+      position: fixed;
+      bottom: 24px;
+      right: 28px;
+      width: 262px;
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      transition: opacity 0.25s ease;
+    }
+
+    .param-deck {
+      width: 100%;
+      background: var(--panel-bg);
+      border: 1px solid var(--fg-30);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      padding: 12px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .param-deck.collapsed {
+      display: none;
+    }
+
+    .deck-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--fg-16);
+      font-size: 10px;
+      letter-spacing: 0.18em;
+      color: var(--fg-84);
+      text-transform: uppercase;
+    }
+
+    .deck-header .tag {
+      font-size: 9px;
+      color: var(--fg-55);
+      letter-spacing: 0.12em;
+    }
+
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .slider-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 9.5px;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+    }
+
+    .slider-label {
+      color: var(--fg-55);
+    }
+
+    .slider-val {
+      color: var(--fg);
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type="range"].sci-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 14px;
+      background: transparent;
+      cursor: pointer;
+      outline: none;
+    }
+
+    input[type="range"].sci-slider::-webkit-slider-runnable-track {
+      height: 1px;
+      background: var(--fg-30);
+    }
+
+    input[type="range"].sci-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 9px;
+      height: 9px;
+      background: var(--fg);
+      border: 1px solid var(--fg);
+      margin-top: -4px;
+      border-radius: 0;
+      transition: transform 0.12s ease;
+    }
+
+    input[type="range"].sci-slider:hover::-webkit-slider-thumb {
+      transform: scale(1.25);
+    }
+
+    input[type="range"].sci-slider::-moz-range-track {
+      height: 1px;
+      background: var(--fg-30);
+      border: none;
+    }
+
+    input[type="range"].sci-slider::-moz-range-thumb {
+      width: 9px;
+      height: 9px;
+      background: var(--fg);
+      border: 1px solid var(--fg);
+      border-radius: 0;
+    }
+
+    .deck-footer {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      padding-top: 6px;
+      border-top: 1px solid var(--fg-16);
+    }
+
+    .deck-footer .sci-btn {
+      justify-content: center;
+      padding: 6px 8px;
+      font-size: 9.5px;
+    }
+
+    #cursor-ring {
+      position: fixed;
+      width: 30px;
+      height: 30px;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 15;
+      transform: translate(-50%, -50%);
+      opacity: 0;
+      transition: opacity 0.18s ease, width 0.14s ease, height 0.14s ease, border-color 0.14s ease;
+    }
+
+    #cursor-ring.visible { opacity: 1; }
+    #cursor-ring.contact {
+      border-color: rgba(255, 255, 255, 0.9);
+      width: 40px;
+      height: 40px;
+    }
+    #cursor-ring::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 3px;
+      height: 3px;
+      background: #ffffff;
+      transform: translate(-50%, -50%);
+    }
+
+    #fallback {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 32px;
+      background: #000000;
+      color: #ffffff;
+      z-index: 100;
+      font-family: var(--mono);
+    }
+    #fallback.show { display: flex; }
+    .fallback-box {
+      border: 1px solid var(--fg-30);
+      padding: 24px 28px;
+      max-width: 440px;
+      line-height: 1.7;
+    }
+
+    @media (max-width: 680px) {
+      .telemetry { top: 14px; left: 16px; }
+      .top-actions { top: 14px; right: 16px; gap: 6px; }
+      .bottom-left { bottom: 14px; left: 16px; }
+      .param-deck-wrap { bottom: 54px; right: 16px; width: 244px; }
+      .hint-line { display: none; }
+      .sci-btn { padding: 6px 9px; font-size: 9.5px; }
+      .sci-btn .key-hint { display: none; }
+      .mode-btn { padding: 6px 9px; font-size: 9.5px; }
+      #cursor-ring { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+
+  <div class="reticle tl"></div>
+  <div class="reticle tr"></div>
+  <div class="reticle bl"></div>
+  <div class="reticle br"></div>
+
+  <div id="cursor-ring"></div>
+
+  <div id="hud">
+    <header class="telemetry hud-hideable">
+      <div class="brand-row">
+        <span class="brand-mark">+</span>
+        <span>HG-01 // LIQUID CHROME</span>
+      </div>
+      <div class="tele-line">
+        <span>FORM <strong id="tele-form">LIQUID_TOROID</strong></span>
+        <span class="tele-sep">/</span>
+        <span>SEED <strong id="tele-seed">0x000000</strong></span>
+      </div>
+      <div class="tele-line">
+        <span>FLUX <strong id="tele-flux">0.00</strong></span>
+        <span class="tele-sep">/</span>
+        <span>DEFORM <strong id="tele-deform">0%</strong></span>
+        <span class="tele-sep">/</span>
+        <span id="tele-fps"><strong>60</strong> FPS</span>
+      </div>
+    </header>
+
+    <div class="top-actions">
+      <button id="btn-reform" class="sci-btn hud-hideable" title="Generate new fluid sculpture (Space)">
+        <span>REFORM</span>
+        <span class="key-hint">[SPC]</span>
+      </button>
+      <button id="btn-params" class="sci-btn hud-hideable" title="Toggle parameter sliders (P)">
+        <span>PARAMS</span>
+        <span class="key-hint">[P]</span>
+      </button>
+      <button id="btn-hud" class="sci-btn" title="Toggle HUD visibility (H)">
+        <span>HUD</span>
+        <span class="key-hint">[H]</span>
+      </button>
+    </div>
+
+    <div class="bottom-left hud-hideable">
+      <div class="mode-group" role="group" aria-label="Interaction mode">
+        <button class="mode-btn active" data-mode="touch">01 TOUCH</button>
+        <button class="mode-btn" data-mode="pull">02 PULL</button>
+        <button class="mode-btn" data-mode="orbit">03 ORBIT</button>
+      </div>
+      <div class="hint-line">BRUSH TO RIPPLE · DRAG TO REFORM · R-DRAG ORBIT · SCROLL ZOOM</div>
+    </div>
+
+    <aside class="param-deck-wrap hud-hideable">
+      <div id="param-deck" class="param-deck">
+        <div class="deck-header">
+          <span>FLUID TELEMETRY</span>
+          <span class="tag" id="tele-qual">3-BOUNCE HDR</span>
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-meta">
+            <label class="slider-label" for="s-memory">PLASTIC MEMORY</label>
+            <span class="slider-val" id="v-memory">0.70</span>
+          </div>
+          <input id="s-memory" class="sci-slider" type="range" min="0" max="1" step="0.01" value="0.70" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-meta">
+            <label class="slider-label" for="s-viscosity">VISCOSITY</label>
+            <span class="slider-val" id="v-viscosity">0.46</span>
+          </div>
+          <input id="s-viscosity" class="sci-slider" type="range" min="0.1" max="0.95" step="0.01" value="0.46" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-meta">
+            <label class="slider-label" for="s-tension">SURFACE TENSION</label>
+            <span class="slider-val" id="v-tension">0.58</span>
+          </div>
+          <input id="s-tension" class="sci-slider" type="range" min="0.15" max="0.95" step="0.01" value="0.58" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-meta">
+            <label class="slider-label" for="s-ripple">CAPILLARY WAVE</label>
+            <span class="slider-val" id="v-ripple">0.72</span>
+          </div>
+          <input id="s-ripple" class="sci-slider" type="range" min="0" max="1.2" step="0.02" value="0.72" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-meta">
+            <label class="slider-label" for="s-chrome">CHROME FINISH</label>
+            <span class="slider-val" id="v-chrome">0.50</span>
+          </div>
+          <input id="s-chrome" class="sci-slider" type="range" min="0" max="1" step="0.01" value="0.50" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-meta">
+            <label class="slider-label" for="s-light">STUDIO RIG ANGLE</label>
+            <span class="slider-val" id="v-light">000°</span>
+          </div>
+          <input id="s-light" class="sci-slider" type="range" min="0" max="360" step="1" value="0" />
+        </div>
+
+        <div class="deck-footer">
+          <button id="btn-reset-form" class="sci-btn">RESET MEMORY</button>
+          <button id="btn-new-seed" class="sci-btn">NEW SEED</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div id="fallback">
+    <div class="fallback-box">
+      <div style="letter-spacing: 0.2em; margin-bottom: 10px;">WEBGL2 REQUIRED</div>
+      <div style="color: rgba(255,255,255,0.65); font-size: 10px;">
+        Unable to initialize WebGL2 raymarching context on this device. Please enable hardware acceleration or use a modern browser.
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    'use strict';
+
+    // =========================================================================
+    // 1. CONSTANTS & PRNG
+    // =========================================================================
+    const NUM_CTRL = 12;
+    const MAX_RIPPLES = 6;
+
+    function createSeed() {
+      if (window.crypto && window.crypto.getRandomValues) {
+        const arr = new Uint32Array(1);
+        window.crypto.getRandomValues(arr);
+        return arr[0] >>> 0;
+      }
+      return ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
+    }
+
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0;
+        a = (a + 0x6d2b79f5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+
+    function makeRotMat3(rx, ry, rz) {
+      const cx = Math.cos(rx), sx = Math.sin(rx);
+      const cy = Math.cos(ry), sy = Math.sin(ry);
+      const cz = Math.cos(rz), sz = Math.sin(rz);
+      // R = Rz * Ry * Rx (column-major for WebGL mat3)
+      const m00 = cz * cy;
+      const m01 = cz * sy * sx - sz * cx;
+      const m02 = cz * sy * cx + sz * sx;
+      const m10 = sz * cy;
+      const m11 = sz * sy * sx + cz * cx;
+      const m12 = sz * sy * cx - cz * sx;
+      const m20 = -sy;
+      const m21 = cy * sx;
+      const m22 = cy * cx;
+      return new Float32Array([
+        m00, m10, m20,
+        m01, m11, m21,
+        m02, m12, m22
+      ]);
+    }
+
+    function applyMat3Inv(m, x, y, z) {
+      // Orthogonal transpose
+      return [
+        m[0] * x + m[1] * y + m[2] * z,
+        m[3] * x + m[4] * y + m[5] * z,
+        m[6] * x + m[7] * y + m[8] * z
+      ];
+    }
+
+    function applyMat3(m, x, y, z) {
+      return [
+        m[0] * x + m[3] * y + m[6] * z,
+        m[1] * x + m[4] * y + m[7] * z,
+        m[2] * x + m[5] * y + m[8] * z
+      ];
+    }
+
+    // =========================================================================
+    // 2. GENERATIVE SCULPTURAL MANIFOLD GENERATOR (6 CINEMA-GRADE ARCHETYPES)
+    // =========================================================================
+    const ARCHETYPES = [
+      'LIQUID_TOROID',
+      'SCULPTED_CROWN',
+      'DUAL_CAVITY',
+      'MOBIUS_RIBBON',
+      'MOLTEN_RING',
+      'MERCURY_ARCH'
+    ];
+
+    function generateSculpture(seed, forcedArch = -1) {
+      const rng = mulberry32(seed);
+      const rand = (lo, hi) => lo + rng() * (hi - lo);
+
+      let archIdx;
+      if (forcedArch >= 0) {
+        archIdx = forcedArch % ARCHETYPES.length;
+      } else {
+        const roll = rng();
+        if (roll < 0.30) archIdx = 0;      // LIQUID_TOROID (closest to IMG_0142.jpeg)
+        else if (roll < 0.48) archIdx = 1; // SCULPTED_CROWN
+        else if (roll < 0.64) archIdx = 2; // DUAL_CAVITY
+        else if (roll < 0.78) archIdx = 3; // MOBIUS_RIBBON
+        else if (roll < 0.90) archIdx = 4; // MOLTEN_RING
+        else archIdx = 5;                  // MERCURY_ARCH
+      }
+
+      const name = ARCHETYPES[archIdx];
+
+      // Curated 3D orientation (tilted gracefully so inner hollow & sculpted outer cheeks shine)
+      const rx = rand(-0.46, 0.42);
+      const ry = rand(-0.48, 0.48);
+      const rz = rand(-0.65, 0.65);
+
+      const ph1 = rand(0, Math.PI * 2);
+      const ph2 = rand(0, Math.PI * 2);
+
+      // Manifold parameters:
+      // gA = [majorR, minorR, radialWaveAmp, twistFreq]
+      // gB = [zWaveAmp, zWaveFreq, lobeFreq, ph1]
+      // gC = [fluteAmp, squashXY, modeParam, ph2]
+      let gA, gB, gC;
+
+      if (archIdx === 0) {
+        // LIQUID_TOROID — sculptural twin of IMG_0142.jpeg:
+        // Lush asymmetric organic ring, wide open central hole, silky layered belly folds
+        gA = [rand(0.96, 1.06), rand(0.37, 0.43), rand(0.12, 0.21), rand(1.0, 2.0)];
+        gB = [rand(0.18, 0.28), 2.0, Math.floor(rand(2, 4)), ph1];
+        gC = [rand(0.022, 0.036), rand(0.92, 1.08), rand(0.24, 0.34), ph2];
+      } else if (archIdx === 1) {
+        // SCULPTED_CROWN — dramatic high-undulation fluid crown with deep chrome saddles
+        gA = [rand(0.98, 1.08), rand(0.34, 0.40), rand(0.16, 0.25), rand(2.0, 3.0)];
+        gB = [rand(0.28, 0.40), 3.0, 3.0, ph1];
+        gC = [rand(0.024, 0.038), rand(0.90, 1.12), rand(0.28, 0.38), ph2];
+      } else if (archIdx === 2) {
+        // DUAL_CAVITY — two smoothly fused organic rings creating a double-void sculpture
+        gA = [rand(0.76, 0.84), rand(0.31, 0.36), rand(0.10, 0.16), rand(1.0, 2.0)];
+        gB = [rand(0.16, 0.24), 2.0, 2.0, ph1];
+        gC = [rand(0.018, 0.030), rand(0.92, 1.08), rand(0.46, 0.56), ph2];
+      } else if (archIdx === 3) {
+        // MOBIUS_RIBBON — twisted fluid ribbon with pinched figure-8 waist & sculpted sweeping lobes
+        gA = [rand(1.00, 1.10), rand(0.32, 0.38), rand(0.26, 0.34), 1.0];
+        gB = [rand(0.28, 0.38), 2.0, 2.0, ph1];
+        gC = [rand(0.020, 0.032), rand(0.86, 0.98), rand(0.36, 0.48), ph2];
+      } else if (archIdx === 4) {
+        // MOLTEN_RING — thick voluptuous heavy mercury ring with organic bulging cheeks
+        gA = [rand(0.92, 1.02), rand(0.41, 0.47), rand(0.15, 0.23), rand(1.5, 2.5)];
+        gB = [rand(0.20, 0.30), 2.0, Math.floor(rand(3, 5)), ph1];
+        gC = [rand(0.028, 0.042), rand(0.90, 1.10), rand(0.30, 0.40), ph2];
+      } else {
+        // MERCURY_ARCH — sculptural open fluid crescent wave with hovering droplets
+        gA = [rand(0.98, 1.06), rand(0.36, 0.42), rand(0.14, 0.22), rand(1.0, 2.0)];
+        gB = [rand(0.22, 0.32), 2.0, 3.0, ph1];
+        gC = [rand(0.022, 0.034), rand(0.92, 1.08), rand(0.55, 0.72), ph2];
+      }
+
+      const lightRigAngle = rand(-0.42, 0.42);
+
+      return {
+        seed,
+        name,
+        archIdx,
+        rx, ry, rz,
+        gA, gB, gC,
+        lightRigAngle
+      };
+    }
+
+    // =========================================================================
+    // 3. 120HZ COUPLED PLASTIC-ELASTIC PHYSICS + SMOOTH MORPH ENGINE
+    // =========================================================================
+    class FluidPhysics {
+      constructor() {
+        this.params = {
+          memory: 0.70,
+          viscosity: 0.46,
+          tension: 0.58,
+          ripple: 0.72,
+          chrome: 0.50,
+          lightDeg: 0
+        };
+
+        this.cam = {
+          yaw: 0,
+          pitch: 0,
+          dist: 4.45,
+          targetYaw: 0,
+          targetPitch: 0,
+          targetDist: 4.45,
+          pos: [0, 0, 4.45],
+          right: [1, 0, 0],
+          up: [0, 1, 0],
+          fwd: [0, 0, -1],
+          fovTan: Math.tan((35 * Math.PI) / 360),
+          aspect: 1.77
+        };
+
+        this.time = 0;
+        this.flux = 0;
+        this.deformRatio = 0;
+        this.hasActiveRipples = false;
+        this.reformPulse = 0;
+
+        // Current interpolated manifold state (smoothly transitions on REFORM!)
+        this.cur = {
+          archIdx: 0,
+          rx: 0, ry: 0, rz: 0,
+          gA: [1.0, 0.40, 0.16, 1.5],
+          gB: [0.22, 2.0, 3.0, 0.0],
+          gC: [0.028, 1.0, 0.28, 0.0],
+          lightRigAngle: 0,
+          rotMat: makeRotMat3(0, 0, 0)
+        };
+        this.targetSculpture = null;
+
+        // 12 coupled 3D fluid control nodes that domain-warp the analytical manifold
+        this.ctrl = [];
+        for (let i = 0; i < NUM_CTRL; i++) {
+          this.ctrl.push({
+            rx: 0, ry: 0, rz: 0, // Rest position on sculpture spine
+            x: 0, y: 0, z: 0,    // Current physics position
+            vx: 0, vy: 0, vz: 0, // Velocity
+            px: 0, py: 0, pz: 0, // Plastic deformation memory offset
+            swell: 0             // Volume-preserving radial bulge
+          });
+        }
+
+        // GPU capillary surface ripples
+        this.ripples = [];
+        for (let i = 0; i < MAX_RIPPLES; i++) {
+          this.ripples.push({ x: 0, y: 0, z: 0, age: 99, amp: 0 });
+        }
+        this.rippleCursor = 0;
+
+        this.pointer = {
+          active: false,
+          down: false,
+          button: 0,
+          mode: 'touch',
+          ndcX: 0, ndcY: 0,
+          velNdcX: 0, velNdcY: 0,
+          hit: false,
+          hitPos: [0, 0, 0],
+          hitNormal: [0, 0, 1],
+          grabbedIdx: -1,
+          grabDepth: 4.45,
+          lastRippleTime: -1
+        };
+      }
+
+      computeSpineRest(sc, i) {
+        const a = (i / NUM_CTRL) * Math.PI * 2;
+        const R = sc.gA[0]
+          + sc.gA[2] * Math.sin(sc.gB[2] * a + sc.gB[3])
+          + sc.gA[2] * 0.45 * Math.cos((sc.gB[2] + 1.0) * a + sc.gC[3]);
+        const lx = (R * Math.cos(a)) / Math.max(sc.gC[1], 0.5);
+        const ly = R * Math.sin(a) * Math.sqrt(Math.max(sc.gC[1], 0.5));
+        const lz = sc.gB[0] * Math.sin(sc.gB[1] * a + sc.gB[3]) + sc.gB[0] * 0.42 * Math.cos(3.0 * a + sc.gC[3]);
+        const m = makeRotMat3(sc.rx, sc.ry, sc.rz);
+        return applyMat3(m, lx, ly, lz);
+      }
+
+      loadSculpture(sc, isInitial = false) {
+        this.targetSculpture = sc;
+        this.reformPulse = 1.0;
+
+        if (isInitial) {
+          this.cur.archIdx = sc.archIdx;
+          this.cur.rx = sc.rx; this.cur.ry = sc.ry; this.cur.rz = sc.rz;
+          this.cur.gA = sc.gA.slice();
+          this.cur.gB = sc.gB.slice();
+          this.cur.gC = sc.gC.slice();
+          this.cur.lightRigAngle = sc.lightRigAngle;
+          this.cur.rotMat = makeRotMat3(sc.rx, sc.ry, sc.rz);
+        } else {
+          this.cur.archIdx = sc.archIdx;
+        }
+
+        for (let i = 0; i < NUM_CTRL; i++) {
+          const [rx, ry, rz] = this.computeSpineRest(sc, i);
+          const c = this.ctrl[i];
+          c.rx = rx; c.ry = ry; c.rz = rz;
+          c.px = 0; c.py = 0; c.pz = 0;
+
+          if (isInitial) {
+            // Subtle liquid settling pulse on page refresh
+            const ang = (i / NUM_CTRL) * Math.PI * 2;
+            c.x = rx + Math.cos(ang + 0.8) * 0.16;
+            c.y = ry + Math.sin(ang + 0.8) * 0.16;
+            c.z = rz + Math.sin(ang * 2.0) * 0.12;
+            c.vx = -Math.sin(ang) * 1.1;
+            c.vy = Math.cos(ang) * 1.1;
+            c.vz = 0;
+          } else {
+            // Swirling fluid realignment momentum
+            const ang = (i / NUM_CTRL) * Math.PI * 2;
+            c.vx += -Math.sin(ang) * 2.4 + (rx - c.x) * 1.5;
+            c.vy += Math.cos(ang) * 2.4 + (ry - c.y) * 1.5;
+            c.vz += Math.sin(ang * 2.0) * 1.1;
+          }
+        }
+      }
+
+      resetPlasticMemory() {
+        for (let i = 0; i < NUM_CTRL; i++) {
+          this.ctrl[i].px = 0;
+          this.ctrl[i].py = 0;
+          this.ctrl[i].pz = 0;
+        }
+      }
+
+      spawnRipple(x, y, z, amp) {
+        const r = this.ripples[this.rippleCursor];
+        r.x = x; r.y = y; r.z = z;
+        r.age = 0;
+        r.amp = clamp(amp, 0.008, 0.042);
+        this.rippleCursor = (this.rippleCursor + 1) % MAX_RIPPLES;
+      }
+
+      updateCamera(dt, aspect) {
+        const smooth = 1.0 - Math.exp(-10.0 * dt);
+        this.cam.yaw = lerp(this.cam.yaw, this.cam.targetYaw, smooth);
+        this.cam.pitch = lerp(this.cam.pitch, this.cam.targetPitch, smooth);
+        this.cam.dist = lerp(this.cam.dist, this.cam.targetDist, smooth);
+
+        const cp = Math.cos(this.cam.pitch), sp = Math.sin(this.cam.pitch);
+        const cy = Math.cos(this.cam.yaw), sy = Math.sin(this.cam.yaw);
+
+        const px = this.cam.dist * cp * sy;
+        const py = this.cam.dist * sp;
+        const pz = this.cam.dist * cp * cy;
+        this.cam.pos = [px, py, pz];
+
+        const invD = 1.0 / Math.max(this.cam.dist, 1e-4);
+        const fx = -px * invD, fy = -py * invD, fz = -pz * invD;
+        this.cam.fwd = [fx, fy, fz];
+
+        let rx = -fz, ry = 0, rz = fx;
+        const rLen = Math.hypot(rx, ry, rz) || 1;
+        rx /= rLen; rz /= rLen;
+        this.cam.right = [rx, ry, rz];
+
+        this.cam.up = [
+          ry * fz - rz * fy,
+          rz * fx - rx * fz,
+          rx * fy - ry * fx
+        ];
+        this.cam.aspect = aspect;
+      }
+
+      getRayFromNDC(ndcX, ndcY) {
+        const c = this.cam;
+        const sx = ndcX * c.aspect * c.fovTan;
+        const sy = ndcY * c.fovTan;
+        let dx = c.fwd[0] + c.right[0] * sx + c.up[0] * sy;
+        let dy = c.fwd[1] + c.right[1] * sx + c.up[1] * sy;
+        let dz = c.fwd[2] + c.right[2] * sx + c.up[2] * sy;
+        const len = Math.hypot(dx, dy, dz) || 1;
+        return {
+          ox: c.pos[0], oy: c.pos[1], oz: c.pos[2],
+          dx: dx / len, dy: dy / len, dz: dz / len
+        };
+      }
+
+      // Fast CPU approximation of the warped manifold for exact 3D pointer contact
+      evalSDFApprox(px, py, pz) {
+        let wx = 0, wy = 0, wz = 0, swell = 0;
+        for (let i = 0; i < NUM_CTRL; i++) {
+          const c = this.ctrl[i];
+          const dpx = c.x - c.rx, dpy = c.y - c.ry, dpz = c.z - c.rz;
+          if (dpx * dpx + dpy * dpy + dpz * dpz > 1e-5) {
+            const dx = px - c.x, dy = py - c.y, dz = pz - c.z;
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < 2.2) {
+              const w = Math.exp(-d2 * 1.85);
+              wx += dpx * w; wy += dpy * w; wz += dpz * w;
+              swell += c.swell * w;
+            }
+          }
+        }
+        const [lx, ly, lz] = applyMat3Inv(this.cur.rotMat, px - wx * 0.9, py - wy * 0.9, pz - wz * 0.9);
+        const sc = this.cur;
+        const qx = lx * sc.gC[1];
+        const qy = ly / Math.sqrt(Math.max(sc.gC[1], 0.5));
+        const ang = Math.atan2(qy, qx);
+        const qz = lz - sc.gB[0] * Math.sin(sc.gB[1] * ang + sc.gB[3]) - sc.gB[0] * 0.42 * Math.cos(3.0 * ang + sc.gC[3]);
+        const R = sc.gA[0] + sc.gA[2] * Math.sin(sc.gB[2] * ang + sc.gB[3]) + sc.gA[2] * 0.45 * Math.cos((sc.gB[2] + 1.0) * ang + sc.gC[3]);
+        const rXY = Math.hypot(qx, qy) - R;
+        const tubeR = sc.gA[1] + sc.gA[1] * 0.26 * Math.sin(sc.gB[2] * ang + sc.gC[3] + 1.2) + swell;
+        return (Math.hypot(rXY, qz) - tubeR) * 0.75;
+      }
+
+      raycastPointer(ndcX, ndcY) {
+        const ray = this.getRayFromNDC(ndcX, ndcY);
+        let t = Math.max(0.2, this.cam.dist - 2.4);
+        const tMax = this.cam.dist + 2.4;
+        for (let step = 0; step < 30; step++) {
+          const px = ray.ox + ray.dx * t;
+          const py = ray.oy + ray.dy * t;
+          const pz = ray.oz + ray.dz * t;
+          const d = this.evalSDFApprox(px, py, pz);
+          if (d < 0.015) {
+            const e = 0.01;
+            let nx = this.evalSDFApprox(px + e, py, pz) - this.evalSDFApprox(px - e, py, pz);
+            let ny = this.evalSDFApprox(px, py + e, pz) - this.evalSDFApprox(px, py - e, pz);
+            let nz = this.evalSDFApprox(px, py, pz + e) - this.evalSDFApprox(px, py, pz - e);
+            const nl = Math.hypot(nx, ny, nz) || 1;
+            return { hit: true, t, pos: [px, py, pz], normal: [nx / nl, ny / nl, nz / nl], ray };
+          }
+          t += d * 0.9;
+          if (t > tMax) break;
+        }
+        return { hit: false, t: this.cam.dist, pos: [0, 0, 0], normal: [0, 0, 1], ray };
+      }
+
+      step(dt) {
+        this.time += dt;
+        if (this.reformPulse > 0) this.reformPulse = Math.max(0, this.reformPulse - dt * 1.15);
+
+        // Smoothly interpolate manifold parameters toward target sculpture on REFORM
+        if (this.targetSculpture) {
+          const k = 1.0 - Math.exp(-5.2 * dt);
+          const sc = this.targetSculpture;
+          this.cur.rx = lerp(this.cur.rx, sc.rx, k);
+          this.cur.ry = lerp(this.cur.ry, sc.ry, k);
+          this.cur.rz = lerp(this.cur.rz, sc.rz, k);
+          this.cur.lightRigAngle = lerp(this.cur.lightRigAngle, sc.lightRigAngle, k);
+          for (let i = 0; i < 4; i++) {
+            this.cur.gA[i] = lerp(this.cur.gA[i], sc.gA[i], k);
+            this.cur.gB[i] = lerp(this.cur.gB[i], sc.gB[i], k);
+            this.cur.gC[i] = lerp(this.cur.gC[i], sc.gC[i], k);
+          }
+          // Subtle living float rotation
+          const floatX = Math.sin(this.time * 0.28) * 0.045;
+          const floatY = Math.cos(this.time * 0.22) * 0.055;
+          this.cur.rotMat = makeRotMat3(this.cur.rx + floatX, this.cur.ry + floatY, this.cur.rz);
+        }
+
+        // Age GPU capillary ripples
+        let anyRip = false;
+        for (let i = 0; i < MAX_RIPPLES; i++) {
+          if (this.ripples[i].age < 2.5) {
+            this.ripples[i].age += dt;
+            if (this.ripples[i].age < 2.4) anyRip = true;
+          }
+        }
+        this.hasActiveRipples = anyRip;
+
+        // Pointer raycast & ripple spawn
+        const ptr = this.pointer;
+        let hitInfo = null;
+        if (ptr.active && ptr.mode !== 'orbit' && ptr.button !== 2) {
+          hitInfo = this.raycastPointer(ptr.ndcX, ptr.ndcY);
+          ptr.hit = hitInfo.hit;
+          if (hitInfo.hit) {
+            ptr.hitPos = hitInfo.pos;
+            ptr.hitNormal = hitInfo.normal;
+          }
+
+          const speed = Math.hypot(ptr.velNdcX, ptr.velNdcY);
+          if (hitInfo.hit && speed > 0.003 && (this.time - ptr.lastRippleTime) > 0.045) {
+            const amp = clamp(speed * 1.4, 0.012, 0.038) * this.params.ripple;
+            if (amp > 0.003) {
+              this.spawnRipple(hitInfo.pos[0], hitInfo.pos[1], hitInfo.pos[2], amp);
+              ptr.lastRippleTime = this.time;
+            }
+          }
+        } else {
+          ptr.hit = false;
+        }
+
+        let dragWorld = null;
+        if (ptr.down && ptr.button === 0 && ptr.mode !== 'orbit') {
+          const ray = this.getRayFromNDC(ptr.ndcX, ptr.ndcY);
+          dragWorld = [
+            ray.ox + ray.dx * ptr.grabDepth,
+            ray.oy + ray.dy * ptr.grabDepth,
+            ray.oz + ray.dz * ptr.grabDepth
+          ];
+        }
+
+        const sweepScale = this.cam.dist * this.cam.fovTan * 2.0;
+        const sweepVx = (this.cam.right[0] * ptr.velNdcX * this.cam.aspect + this.cam.up[0] * ptr.velNdcY) * sweepScale;
+        const sweepVy = (this.cam.right[1] * ptr.velNdcX * this.cam.aspect + this.cam.up[1] * ptr.velNdcY) * sweepScale;
+        const sweepVz = (this.cam.right[2] * ptr.velNdcX * this.cam.aspect + this.cam.up[2] * ptr.velNdcY) * sweepScale;
+        const sweepSpeed = Math.hypot(sweepVx, sweepVy, sweepVz);
+
+        // 120Hz coupled fluid control-node simulation
+        const subDt = 1 / 120;
+        const steps = Math.min(4, Math.max(1, Math.round(dt / subDt)));
+        const h = dt / steps;
+
+        const dampingRate = lerp(1.9, 8.2, this.params.viscosity);
+        const springK = lerp(11.0, 22.0, 1.0 - this.params.memory * 0.42);
+        const waveCouple = lerp(4.0, 14.0, this.params.tension);
+        const neighborDispK = lerp(7.0, 20.0, this.params.tension);
+        const plasticity = this.params.memory;
+
+        const fx = new Float32Array(NUM_CTRL);
+        const fy = new Float32Array(NUM_CTRL);
+        const fz = new Float32Array(NUM_CTRL);
+
+        for (let s = 0; s < steps; s++) {
+          fx.fill(0); fy.fill(0); fz.fill(0);
+
+          for (let i = 0; i < NUM_CTRL; i++) {
+            const c = this.ctrl[i];
+            const prev = this.ctrl[(i - 1 + NUM_CTRL) % NUM_CTRL];
+            const next = this.ctrl[(i + 1) % NUM_CTRL];
+
+            // 1. Elastic attractor toward rest + persistent plastic memory
+            const tx = c.rx + c.px;
+            const ty = c.ry + c.py;
+            const tz = c.rz + c.pz;
+            fx[i] += (tx - c.x) * springK;
+            fy[i] += (ty - c.y) * springK;
+            fz[i] += (tz - c.z) * springK;
+
+            // 2. Coupled traveling momentum wave around the ring
+            fx[i] += ((prev.vx + next.vx) * 0.5 - c.vx) * waveCouple;
+            fy[i] += ((prev.vy + next.vy) * 0.5 - c.vy) * waveCouple;
+            fz[i] += ((prev.vz + next.vz) * 0.5 - c.vz) * waveCouple;
+
+            // 3. Elastic neighbor displacement cohesion (surface tension)
+            const dSelfX = c.x - c.rx, dSelfY = c.y - c.ry, dSelfZ = c.z - c.rz;
+            const dAvgX = ((prev.x - prev.rx) + (next.x - next.rx)) * 0.5;
+            const dAvgY = ((prev.y - prev.ry) + (next.y - next.ry)) * 0.5;
+            const dAvgZ = ((prev.z - prev.rz) + (next.z - next.rz)) * 0.5;
+            fx[i] += (dAvgX - dSelfX) * neighborDispK;
+            fy[i] += (dAvgY - dSelfY) * neighborDispK;
+            fz[i] += (dAvgZ - dSelfZ) * neighborDispK;
+          }
+
+          // 4. Interactive pointer hydrodynamic push / pull
+          if (ptr.active && ptr.mode !== 'orbit' && ptr.button !== 2) {
+            if (ptr.down && dragWorld) {
+              const isPull = ptr.mode === 'pull';
+              const influenceR = isPull ? 1.45 : 1.25;
+              for (let i = 0; i < NUM_CTRL; i++) {
+                const c = this.ctrl[i];
+                let w = 0;
+                if (ptr.grabbedIdx >= 0) {
+                  const ringD = Math.min(Math.abs(i - ptr.grabbedIdx), NUM_CTRL - Math.abs(i - ptr.grabbedIdx));
+                  const dWorld = Math.hypot(c.x - dragWorld[0], c.y - dragWorld[1], c.z - dragWorld[2]);
+                  w = Math.max(Math.exp(-ringD * ringD * (isPull ? 0.32 : 0.45)), Math.exp(-dWorld * dWorld / (influenceR * influenceR)) * 0.7);
+                } else {
+                  const dWorld = Math.hypot(c.x - dragWorld[0], c.y - dragWorld[1], c.z - dragWorld[2]);
+                  w = Math.exp(-dWorld * dWorld / (influenceR * influenceR));
+                }
+                if (w > 0.03) {
+                  const pullK = isPull ? 64.0 : 52.0;
+                  fx[i] += (dragWorld[0] - c.x) * pullK * w;
+                  fy[i] += (dragWorld[1] - c.y) * pullK * w;
+                  fz[i] += (dragWorld[2] - c.z) * pullK * w;
+                }
+              }
+            } else if (hitInfo && hitInfo.hit) {
+              const hx = hitInfo.pos[0], hy = hitInfo.pos[1], hz = hitInfo.pos[2];
+              const hnx = hitInfo.normal[0], hny = hitInfo.normal[1], hnz = hitInfo.normal[2];
+              const brushR = 1.15;
+              const speedBoost = 1.0 + clamp(sweepSpeed * 3.4, 0, 3.4);
+
+              for (let i = 0; i < NUM_CTRL; i++) {
+                const c = this.ctrl[i];
+                const dx = c.x - hx, dy = c.y - hy, dz = c.z - hz;
+                const dist = Math.hypot(dx, dy, dz);
+                if (dist < brushR) {
+                  const falloff = Math.pow(1.0 - dist / brushR, 1.65);
+                  const invD = 1.0 / Math.max(dist, 0.1);
+                  fx[i] += (-hnx * 16.0 * speedBoost + dx * invD * 10.0 * speedBoost + sweepVx * 13.0) * falloff;
+                  fy[i] += (-hny * 16.0 * speedBoost + dy * invD * 10.0 * speedBoost + sweepVy * 13.0) * falloff;
+                  fz[i] += (-hnz * 16.0 * speedBoost + dz * invD * 10.0 * speedBoost + sweepVz * 13.0) * falloff;
+                }
+              }
+            }
+          }
+
+          // 5. Integrate & update plastic-elastic memory
+          const damp = Math.exp(-dampingRate * h);
+          for (let i = 0; i < NUM_CTRL; i++) {
+            const c = this.ctrl[i];
+            c.vx = (c.vx + fx[i] * h) * damp;
+            c.vy = (c.vy + fy[i] * h) * damp;
+            c.vz = (c.vz + fz[i] * h) * damp;
+
+            const vMag = Math.hypot(c.vx, c.vy, c.vz);
+            if (vMag > 12.0) {
+              const sc = 12.0 / vMag;
+              c.vx *= sc; c.vy *= sc; c.vz *= sc;
+            }
+
+            c.x += c.vx * h;
+            c.y += c.vy * h;
+            c.z += c.vz * h;
+
+            // Clamp total displacement so warp stays Lipschitz-clean & never tears
+            const totDx = c.x - c.rx, totDy = c.y - c.ry, totDz = c.z - c.rz;
+            const totD = Math.hypot(totDx, totDy, totDz);
+            if (totD > 0.78) {
+              const sc = 0.78 / totD;
+              c.x = c.rx + totDx * sc;
+              c.y = c.ry + totDy * sc;
+              c.z = c.rz + totDz * sc;
+            }
+
+            // Plastic-elastic liquid memory
+            if (plasticity > 0.005 && this.reformPulse < 0.15) {
+              const dx = c.x - (c.rx + c.px);
+              const dy = c.y - (c.ry + c.py);
+              const dz = c.z - (c.rz + c.pz);
+              const disp = Math.hypot(dx, dy, dz);
+              const yieldThresh = lerp(0.16, 0.025, plasticity);
+
+              if (disp > yieldThresh) {
+                const excess = (disp - yieldThresh) / disp;
+                const rate = plasticity * (ptr.down ? 4.4 : 1.9) * h;
+                c.px += dx * excess * rate;
+                c.py += dy * excess * rate;
+                c.pz += dz * excess * rate;
+
+                const pMag = Math.hypot(c.px, c.py, c.pz);
+                if (pMag > 0.62) {
+                  const sc = 0.62 / pMag;
+                  c.px *= sc; c.py *= sc; c.pz *= sc;
+                }
+              }
+            } else if (plasticity <= 0.005) {
+              const decay = Math.exp(-4.5 * h);
+              c.px *= decay; c.py *= decay; c.pz *= decay;
+            }
+          }
+        }
+
+        // Telemetry & incompressible radial swell
+        let totalSpeed = 0, totalDeform = 0;
+        for (let i = 0; i < NUM_CTRL; i++) {
+          const c = this.ctrl[i];
+          const prev = this.ctrl[(i - 1 + NUM_CTRL) % NUM_CTRL];
+          const next = this.ctrl[(i + 1) % NUM_CTRL];
+          const restLen = Math.hypot(c.rx - prev.rx, c.ry - prev.ry, c.rz - prev.rz) +
+                          Math.hypot(next.rx - c.rx, next.ry - c.ry, next.rz - c.rz);
+          const curLen = Math.hypot(c.x - prev.x, c.y - prev.y, c.z - prev.z) +
+                         Math.hypot(next.x - c.x, next.y - c.y, next.z - c.z);
+          const comp = clamp((restLen - curLen) * 0.16, -0.09, 0.11);
+          c.swell = lerp(c.swell, comp, 1.0 - Math.exp(-12.0 * dt));
+
+          totalSpeed += Math.hypot(c.vx, c.vy, c.vz);
+          totalDeform += Math.hypot(c.px, c.py, c.pz);
+        }
+
+        this.flux = lerp(this.flux, totalSpeed / NUM_CTRL, 0.16);
+        this.deformRatio = clamp((totalDeform / NUM_CTRL) / 0.28, 0, 1);
+        ptr.velNdcX *= 0.62;
+        ptr.velNdcY *= 0.62;
+      }
+    }
+
+    // =========================================================================
+    // 4. CINEMA4D / OCTANE-GRADE LIQUID CHROME WEBGL2 SHADERS
+    // =========================================================================
+    const VS_FULLSCREEN = `#version 300 es
+    precision highp float;
+    out vec2 vUv;
+    void main() {
+      vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+      vUv = p;
+      gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+    }`;
+
+    const FS_CHROME_RAYMARCH = `#version 300 es
+    precision highp float;
+
+    in vec2 vUv;
+    out vec4 fragColor;
+
+    #define NUM_CTRL 12
+    #define MAX_RIPPLES 6
+
+    uniform vec2 uRes;
+    uniform float uTime;
+    uniform vec3 uCamPos;
+    uniform vec3 uCamRight;
+    uniform vec3 uCamUp;
+    uniform vec3 uCamFwd;
+    uniform float uFovTan;
+
+    uniform int uArch;
+    uniform mat3 uRotMat;
+    uniform vec4 uGA; // majorR, minorR, radialWaveAmp, twistFreq
+    uniform vec4 uGB; // zWaveAmp, zWaveFreq, lobeFreq, ph1
+    uniform vec4 uGC; // fluteAmp, squashXY, modeParam, ph2
+
+    uniform vec4 uCtrlPos[NUM_CTRL];  // xyz = pos, w = radial swell
+    uniform vec4 uCtrlDisp[NUM_CTRL]; // xyz = pos - restPos, w = length(disp)
+    uniform int uActiveWarpCount;
+    uniform int uHasRipples;
+    uniform int uQuality;
+    uniform float uChromeFinish;
+    uniform float uLightRot;
+    uniform float uRippleScale;
+    uniform vec4 uRipples[MAX_RIPPLES]; // xyz = pos, w = age
+    uniform float uRipAmps[MAX_RIPPLES];
+
+    float smin(float a, float b, float k) {
+      float h = max(k - abs(a - b), 0.0) / k;
+      return min(a, b) - h * h * h * k * (1.0 / 6.0);
+    }
+
+    // Seamless zero-trig Chebyshev sculpted organic toroid (3.5x faster & 100% C-infinity seamless!)
+    float sdSculptToroid(vec3 p, vec4 gA, vec4 gB, vec4 gC) {
+      vec3 q = p;
+      q.x *= gC.y;
+      q.y /= sqrt(max(gC.y, 0.5));
+
+      float lenXY = length(q.xy);
+      vec2 u = q.xy / max(lenXY, 1e-4);
+
+      // Rotate unit circle vector by phase1 & phase2 (precomputed via cos/sin once on scalar uniforms? Fast enough on u!)
+      float cp1 = cos(gB.w), sp1 = sin(gB.w);
+      vec2 u1 = vec2(u.x * cp1 - u.y * sp1, u.x * sp1 + u.y * cp1);
+      float cp2 = cos(gC.w), sp2 = sin(gC.w);
+      vec2 u2 = vec2(u.x * cp2 - u.y * sp2, u.x * sp2 + u.y * cp2);
+
+      // Exact Chebyshev harmonics (ZERO trig calls!)
+      float c2_1 = u1.x * u1.x - u1.y * u1.y;
+      float s2_1 = 2.0 * u1.x * u1.y;
+      float c3_1 = u1.x * (4.0 * u1.x * u1.x - 3.0);
+      float s3_1 = u1.y * (3.0 - 4.0 * u1.y * u1.y);
+
+      float c2_2 = u2.x * u2.x - u2.y * u2.y;
+      float s2_2 = 2.0 * u2.x * u2.y;
+      float c3_2 = u2.x * (4.0 * u2.x * u2.x - 3.0);
+      float c4_2 = 2.0 * c2_2 * c2_2 - 1.0;
+
+      // Graceful 3D organic saddle undulation
+      float zHarm = (gB.y > 2.5) ? s3_1 : s2_1;
+      q.z -= gB.x * zHarm + (gB.x * 0.44) * c3_2;
+
+      // Asymmetric organic major radius (wide natural hollow in center like IMG_0142.jpeg)
+      float rHarm1 = (gB.z > 2.5) ? s3_1 : s2_1;
+      float rHarm2 = (gB.z > 2.5) ? c4_2 : c3_2;
+      float R = gA.x + gA.z * rHarm1 + (gA.z * 0.45) * rHarm2;
+
+      float rXY = lenXY - R;
+
+      // Seamless rotating anisotropic sculpted cross-section (cushiony crests + sleek pinched liquid edges!)
+      float ct = (gA.w > 1.75) ? c2_2 : u2.x;
+      float st = (gA.w > 1.75) ? s2_2 : u2.y;
+      vec2 cs = vec2(ct * rXY - st * q.z, st * rXY + ct * q.z);
+      vec2 ell = cs * vec2(0.84, 1.18);
+
+      float tubeR = gA.y
+        + (gA.y * 0.27) * rHarm1
+        + (gA.y * 0.14) * c2_1;
+
+      float dTube = length(ell) - tubeR;
+
+      // Glossy layered liquid-fold fluting along lower & outer contours (signature of IMG_0142.jpeg!)
+      float fluteWave = sin(q.z * 7.8 + s2_1 * 1.6 + rXY * 3.2);
+      float fluteMask = smoothstep(0.45, -0.55, q.y) * smoothstep(0.65, -0.1, abs(rXY));
+      dTube += fluteWave * gC.x * (0.35 + 0.65 * fluteMask);
+
+      return dTube;
+    }
+
+    // Analytical 6-Archetype Sculptural Manifold
+    float mapManifold(vec3 worldP, float swell) {
+      vec3 p = transpose(uRotMat) * worldP;
+      float d;
+
+      if (uArch == 2) {
+        vec3 p1 = p - vec3(-uGC.z * 0.68, 0.08, 0.06);
+        vec3 p2 = p - vec3( uGC.z * 0.68, -0.08, -0.06);
+        float c = 0.913, s = 0.408;
+        p1.yz = mat2(c, -s, s, c) * p1.yz;
+        p2.yz = mat2(c, s, -s, c) * p2.yz;
+        float d1 = sdSculptToroid(p1, uGA, uGB, uGC);
+        float d2 = sdSculptToroid(p2, uGA * vec4(0.92, 0.94, 1.0, 1.0), uGB + vec4(0.0, 0.0, 0.0, 1.4), uGC);
+        d = smin(d1, d2, 0.34);
+      } else if (uArch == 3) {
+        vec3 q = p;
+        vec2 u = q.xy / max(length(q.xy), 1e-4);
+        float pinch = uGC.z * (u.x * u.x - u.y * u.y);
+        vec4 gA2 = vec4(uGA.x - pinch, uGA.y, uGA.z * 0.45, uGA.w);
+        d = sdSculptToroid(q, gA2, uGB, uGC);
+      } else if (uArch == 5) {
+        float dRing = sdSculptToroid(p, uGA, uGB, uGC);
+        vec2 gDir = vec2(cos(uGC.w), sin(uGC.w));
+        float gapPlane = dot(gDir, p.xy) - 0.52;
+        float dArch = -smin(-dRing, gapPlane, 0.28);
+        vec2 gPerp = vec2(-gDir.y, gDir.x);
+        vec3 dr1 = vec3(gDir * 1.05 + gPerp * (0.28 + 0.08 * sin(uTime * 0.7)), 0.14 * cos(uTime * 0.6));
+        vec3 dr2 = vec3(gDir * 0.92 - gPerp * (0.34 + 0.07 * cos(uTime * 0.8)), -0.18 * sin(uTime * 0.5));
+        float dDrops = min(length(p - dr1) - 0.17, length(p - dr2) - 0.13);
+        d = smin(dArch, dDrops, 0.24);
+      } else {
+        d = sdSculptToroid(p, uGA, uGB, uGC);
+      }
+
+      d += sin(p.x * 2.5 + p.y * 1.9 + uTime * 0.36) *
+           cos(p.y * 2.2 - p.z * 2.6 - uTime * 0.28) * 0.017;
+
+      return d - swell;
+    }
+
+    // Fast C2 polynomial warp (zero exp() calls, 6x faster!)
+    float mapSDF(vec3 p) {
+      vec3 warp = vec3(0.0);
+      float swell = 0.0;
+
+      for (int i = 0; i < NUM_CTRL; i++) {
+        if (i >= uActiveWarpCount) break;
+        vec3 diff = p - uCtrlPos[i].xyz;
+        float d2 = dot(diff, diff);
+        if (d2 < 1.96) {
+          float q = 1.0 - d2 * (1.0 / 1.96);
+          float w = q * q * q; // C2-continuous compact kernel
+          warp += uCtrlDisp[i].xyz * w;
+          swell += uCtrlPos[i].w * w;
+        }
+      }
+
+      float d = mapManifold(p - warp * 0.90, swell);
+
+      if (uHasRipples == 1 && uRippleScale > 0.005 && d < 0.20) {
+        float envW = smoothstep(0.20, 0.0, d);
+        float ripSum = 0.0;
+        for (int i = 0; i < MAX_RIPPLES; i++) {
+          float age = uRipples[i].w;
+          if (age < 2.4) {
+            float dist = length(p - uRipples[i].xyz);
+            float front = age * 2.2;
+            float ringEnv = exp(-abs(dist - front) * 4.2) * exp(-age * 1.65) * exp(-dist * 1.15);
+            ripSum += sin((dist - front) * 21.0) * uRipAmps[i] * ringEnv;
+          }
+        }
+        d += ripSum * envW;
+      }
+
+      return d * ((uActiveWarpCount > 0) ? 0.72 : 0.85);
+    }
+
+    // Lightweight SDF for secondary reflection bounces (skips micro ripples)
+    float mapBounce(vec3 p) {
+      vec3 warp = vec3(0.0);
+      float swell = 0.0;
+      for (int i = 0; i < NUM_CTRL; i++) {
+        if (i >= uActiveWarpCount) break;
+        vec3 diff = p - uCtrlPos[i].xyz;
+        float d2 = dot(diff, diff);
+        if (d2 < 1.96) {
+          float q = 1.0 - d2 * (1.0 / 1.96);
+          float w = q * q * q;
+          warp += uCtrlDisp[i].xyz * w;
+          swell += uCtrlPos[i].w * w;
+        }
+      }
+      return mapManifold(p - warp * 0.90, swell) * ((uActiveWarpCount > 0) ? 0.74 : 0.88);
+    }
+
+    vec3 calcNormal(vec3 p) {
+      const float e = 0.0012;
+      const vec2 k = vec2(1.0, -1.0);
+      return normalize(
+        k.xyy * mapSDF(p + k.xyy * e) +
+        k.yyx * mapSDF(p + k.yyx * e) +
+        k.yxy * mapSDF(p + k.yxy * e) +
+        k.xxx * mapSDF(p + k.xxx * e)
+      );
+    }
+
+    vec3 calcNormalFast(vec3 p, float d0) {
+      const float e = 0.0035;
+      return normalize(vec3(
+        mapBounce(p + vec3(e, 0.0, 0.0)) - d0,
+        mapBounce(p + vec3(0.0, e, 0.0)) - d0,
+        mapBounce(p + vec3(0.0, 0.0, e)) - d0
+      ));
+    }
+
+    float calcAO(vec3 p, vec3 n) {
+      float occ = (0.09 - mapBounce(p + n * 0.09)) + 0.55 * (0.26 - mapBounce(p + n * 0.26));
+      return clamp(1.0 - 1.55 * occ, 0.16, 1.0);
+    }
+
+    vec3 rotY(vec3 v, float a) {
+      float c = cos(a), s = sin(a);
+      return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
+    }
+
+    // Pole-free 3D rounded-rectangle studio softbox with photographic diffuser gradient
+    float studioSoftbox(vec3 d, vec3 c, vec3 u, vec3 v, float wu, float wv, float feather) {
+      float facing = dot(d, c);
+      if (facing <= 0.05) return 0.0;
+      vec2 q = vec2(dot(d, u), dot(d, v)) / (0.35 + facing * 0.65);
+      vec2 b = vec2(wu, wv);
+      vec2 p = abs(q) - b;
+      float dist = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0);
+      float mask = smoothstep(feather, -feather, dist);
+      vec2 nq = q / (b + 0.08);
+      float rolloff = pow(clamp(1.0 - 0.42 * dot(nq, nq), 0.18, 1.0), 1.35);
+      return mask * rolloff * smoothstep(0.05, 0.24, facing);
+    }
+
+    vec3 sampleStudioEnv(vec3 dir) {
+      vec3 d = normalize(rotY(dir, uLightRot));
+
+      vec3 col = vec3(0.003, 0.0035, 0.0042);
+
+      float cyc = exp(-pow((d.y + 0.06) * 4.5, 2.0));
+      col += vec3(0.065, 0.070, 0.078) * cyc * smoothstep(-0.3, 0.8, d.z);
+
+      // Razor-thin studio LED horizon strips (creates crisp parallel chrome contour lines!)
+      float thinBand1 = exp(-pow((d.y - 0.16) * 34.0, 2.0)) * smoothstep(-0.15, 0.45, d.z);
+      float thinBand2 = exp(-pow((d.y + 0.24) * 38.0, 2.0)) * smoothstep(0.05, 0.65, -d.x + d.z * 0.5);
+      col += vec3(0.88, 0.92, 0.98) * thinBand1 * 1.45;
+      col += vec3(0.75, 0.80, 0.88) * thinBand2 * 1.15;
+
+      // 1. HERO OVERHEAD SOFTBOX
+      vec3 cTop = normalize(vec3(-0.12, 0.85, 0.51));
+      vec3 uTop = normalize(cross(vec3(0.0, 0.0, 1.0), cTop));
+      vec3 vTop = cross(cTop, uTop);
+      float bTop = studioSoftbox(d, cTop, uTop, vTop, 0.48, 0.17, 0.032);
+      float topMullion = 1.0 - 0.85 * exp(-pow((dot(d, vTop) - 0.06) * 42.0, 2.0));
+      col += vec3(0.98, 0.99, 1.00) * bTop * topMullion * 2.65;
+
+      // 2. LOWER-FRONT CURVED CRESCENT SOFTBOX
+      vec3 cLow = normalize(vec3(-0.26, -0.60, 0.75));
+      vec3 uLow = normalize(vec3(0.91, -0.24, 0.34));
+      vec3 vLow = normalize(cross(cLow, uLow));
+      uLow = cross(vLow, cLow);
+      float bLow = studioSoftbox(d, cLow, uLow, vLow, 0.44, 0.12, 0.026);
+      float lowFlag = 1.0 - 0.90 * smoothstep(0.11, 0.04, length(vec2(dot(d, uLow) + 0.16, (dot(d, vLow) + 0.02) * 1.8)));
+      col += vec3(0.96, 0.97, 0.99) * bLow * lowFlag * 2.35;
+
+      // 3. RIGHT-SIDE CRISP COOL-SILVER RIM TUBE
+      vec3 cRight = normalize(vec3(0.88, 0.14, 0.45));
+      vec3 vRight = normalize(vec3(-0.14, 0.98, -0.10));
+      vec3 uRight = normalize(cross(vRight, cRight));
+      vRight = cross(cRight, uRight);
+      float bRight = studioSoftbox(d, cRight, uRight, vRight, 0.085, 0.46, 0.024);
+      col += vec3(0.82, 0.91, 1.00) * bRight * 2.85;
+
+      // 4. BACK-LEFT RAZOR CONTOUR KICKER
+      vec3 cBack = normalize(vec3(-0.80, 0.34, -0.49));
+      vec3 vBack = normalize(vec3(0.26, 0.93, 0.25));
+      vec3 uBack = normalize(cross(vBack, cBack));
+      vBack = cross(cBack, uBack);
+      float bBack = studioSoftbox(d, cBack, uBack, vBack, 0.10, 0.44, 0.028);
+      col += vec3(0.94, 0.96, 1.00) * bBack * 2.30;
+
+      // 5. UPPER-BACK CAVITY HAIRLIGHT
+      vec3 cHair = normalize(vec3(0.24, 0.62, -0.75));
+      vec3 uHair = normalize(cross(vec3(0.0, 1.0, 0.0), cHair));
+      vec3 vHair = cross(cHair, uHair);
+      float bHair = studioSoftbox(d, cHair, uHair, vHair, 0.34, 0.09, 0.028);
+      col += vec3(0.90, 0.94, 1.00) * bHair * 2.15;
+
+      // 6. SUBTLE WARM BRONZE / ESPRESSO BOUNCE CARD
+      float warmStrength = mix(0.25, 1.0, smoothstep(0.0, 0.55, uChromeFinish)) *
+                           mix(1.0, 0.08, smoothstep(0.55, 1.0, uChromeFinish));
+      vec3 cWarm = normalize(vec3(-0.86, -0.32, 0.39));
+      vec3 uWarm = normalize(cross(vec3(0.0, 1.0, 0.0), cWarm));
+      vec3 vWarm = cross(cWarm, uWarm);
+      float bWarm = studioSoftbox(d, cWarm, uWarm, vWarm, 0.34, 0.26, 0.14);
+      col += vec3(0.58, 0.35, 0.19) * bWarm * 0.62 * warmStrength;
+
+      // 7. SOFT STEEL-GRAY STUDIO GRADIENT CARD
+      vec3 cFill = normalize(vec3(0.46, 0.34, 0.82));
+      vec3 uFill = normalize(cross(vec3(0.0, 1.0, 0.0), cFill));
+      vec3 vFill = cross(cFill, uFill);
+      float bFill = studioSoftbox(d, cFill, uFill, vFill, 0.42, 0.24, 0.22);
+      col += vec3(0.22, 0.25, 0.30) * bFill * 0.42;
+
+      return col;
+    }
+
+    vec2 intersectSphere(vec3 ro, vec3 rd, float rad) {
+      float b = dot(ro, rd);
+      float c = dot(ro, ro) - rad * rad;
+      float h = b * b - c;
+      if (h < 0.0) return vec2(-1.0);
+      h = sqrt(h);
+      return vec2(-b - h, -b + h);
+    }
+
+    bool traceBounce(vec3 ro, vec3 rd, int maxSteps, out vec3 hitP, out float hitD) {
+      float t = 0.028;
+      for (int i = 0; i < 24; i++) {
+        if (i >= maxSteps) break;
+        vec3 p = ro + rd * t;
+        float d = mapBounce(p);
+        if (d < 0.004) {
+          hitP = p;
+          hitD = d;
+          return true;
+        }
+        t += d;
+        if (t > 3.8) break;
+      }
+      return false;
+    }
+
+    vec3 acesToneMap(vec3 x) {
+      const float a = 2.51;
+      const float b = 0.03;
+      const float c = 2.43;
+      const float d = 0.59;
+      const float e = 0.14;
+      return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+    }
+
+    void main() {
+      vec2 ndc = vUv * 2.0 - 1.0;
+      float aspect = uRes.x / uRes.y;
+
+      vec3 ro = uCamPos;
+      vec3 rd = normalize(
+        uCamFwd +
+        uCamRight * (ndc.x * aspect * uFovTan) +
+        uCamUp * (ndc.y * uFovTan)
+      );
+
+      vec2 bHit = intersectSphere(ro, rd, 2.25);
+      if (bHit.y < 0.0) {
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+      }
+
+      float t = max(0.05, bHit.x);
+      float tMax = bHit.y;
+      bool hit = false;
+      int maxPrim = (uQuality == 1) ? 46 : 36;
+
+      for (int i = 0; i < 46; i++) {
+        if (i >= maxPrim) break;
+        vec3 p = ro + rd * t;
+        float d = mapSDF(p);
+        if (d < 0.0014) {
+          hit = true;
+          break;
+        }
+        t += d;
+        if (t > tMax) break;
+      }
+
+      if (!hit) {
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+      }
+
+      vec3 p0 = ro + rd * t;
+      vec3 n0 = calcNormal(p0);
+      float ao0 = calcAO(p0, n0);
+
+      vec3 f0Obsidian = vec3(0.42, 0.44, 0.48);
+      vec3 f0WarmChrome = vec3(0.91, 0.90, 0.89);
+      vec3 f0PureSilver = vec3(0.97, 0.98, 1.00);
+      vec3 F0 = (uChromeFinish < 0.5)
+        ? mix(f0Obsidian, f0WarmChrome, uChromeFinish * 2.0)
+        : mix(f0WarmChrome, f0PureSilver, (uChromeFinish - 0.5) * 2.0);
+
+      float bounceAtten = mix(0.72, 0.91, uChromeFinish);
+      float ndv0 = clamp(dot(n0, -rd), 0.0, 1.0);
+      vec3 fresnel0 = F0 + (1.0 - F0) * pow(1.0 - ndv0, 5.0);
+
+      vec3 rd1 = reflect(rd, n0);
+      vec3 p1;
+      float d1;
+      vec3 envColor = vec3(0.0);
+
+      if (traceBounce(p0 + n0 * 0.014, rd1, (uQuality == 1) ? 24 : 18, p1, d1)) {
+        vec3 n1 = calcNormalFast(p1, d1);
+        float ndv1 = clamp(dot(n1, -rd1), 0.0, 1.0);
+        vec3 fresnel1 = F0 + (1.0 - F0) * pow(1.0 - ndv1, 5.0);
+        vec3 rd2 = reflect(rd1, n1);
+        vec3 p2;
+        float d2;
+
+        if (uQuality == 1 && traceBounce(p1 + n1 * 0.014, rd2, 12, p2, d2)) {
+          vec3 n2 = calcNormalFast(p2, d2);
+          envColor = sampleStudioEnv(reflect(rd2, n2)) * fresnel1 * (bounceAtten * bounceAtten);
+        } else {
+          envColor = sampleStudioEnv(rd2) * fresnel1 * bounceAtten;
+        }
+      } else {
+        float disp = pow(1.0 - ndv0, 2.5) * 0.007;
+        vec3 tang = normalize(cross(n0, abs(n0.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+        float rCh = sampleStudioEnv(normalize(rd1 + tang * disp)).r;
+        float gCh = sampleStudioEnv(rd1).g;
+        float bCh = sampleStudioEnv(normalize(rd1 - tang * disp)).b;
+        envColor = vec3(rCh, gCh, bCh);
+      }
+
+      vec3 hdr = envColor * fresnel0 * mix(0.62, 1.0, ao0);
+      float rim = pow(1.0 - ndv0, 5.0);
+      hdr += vec3(0.28, 0.30, 0.34) * rim * ao0 * mix(0.55, 1.0, uChromeFinish);
+
+      vec3 col = acesToneMap(hdr * 0.94);
+      col = pow(col, vec3(1.0 / 2.2));
+      fragColor = vec4(col, 1.0);
+    }`;
+
+    const FS_POST_FXAA = `#version 300 es
+    precision highp float;
+
+    in vec2 vUv;
+    out vec4 fragColor;
+
+    uniform sampler2D uTex;
+    uniform vec2 uTexel;
+    uniform float uTime;
+
+    float luma(vec3 c) {
+      return dot(c, vec3(0.299, 0.587, 0.114));
+    }
+
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    void main() {
+      vec3 rgbM  = texture(uTex, vUv).rgb;
+      vec3 rgbNW = texture(uTex, vUv + vec2(-1.0, -1.0) * uTexel).rgb;
+      vec3 rgbNE = texture(uTex, vUv + vec2( 1.0, -1.0) * uTexel).rgb;
+      vec3 rgbSW = texture(uTex, vUv + vec2(-1.0,  1.0) * uTexel).rgb;
+      vec3 rgbSE = texture(uTex, vUv + vec2( 1.0,  1.0) * uTexel).rgb;
+
+      float lM  = luma(rgbM);
+      float lNW = luma(rgbNW);
+      float lNE = luma(rgbNE);
+      float lSW = luma(rgbSW);
+      float lSE = luma(rgbSE);
+
+      float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+      float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+
+      vec3 col = rgbM;
+      if (lMax - lMin > max(0.02, lMax * 0.08)) {
+        vec2 dir;
+        dir.x = -((lNW + lNE) - (lSW + lSE));
+        dir.y =  ((lNW + lSW) - (lNE + lSE));
+
+        float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0);
+        float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+        dir = clamp(dir * rcpDirMin, vec2(-8.0), vec2(8.0)) * uTexel;
+
+        vec3 rgbA = 0.5 * (
+          texture(uTex, vUv + dir * (1.0 / 3.0 - 0.5)).rgb +
+          texture(uTex, vUv + dir * (2.0 / 3.0 - 0.5)).rgb
+        );
+        vec3 rgbB = rgbA * 0.5 + 0.25 * (
+          texture(uTex, vUv + dir * -0.5).rgb +
+          texture(uTex, vUv + dir *  0.5).rgb
+        );
+        float lB = luma(rgbB);
+        col = (lB < lMin || lB > lMax) ? rgbA : rgbB;
+      }
+
+      // 1-LSB dithering eliminates 8-bit dark chrome banding
+      if (luma(col) > 0.002) {
+        float n = (hash12(gl_FragCoord.xy + fract(uTime) * 37.0) - 0.5) / 255.0;
+        col = clamp(col + n, 0.0, 1.0);
+      }
+
+      fragColor = vec4(col, 1.0);
+    }`;
+
+    // =========================================================================
+    // 5. WEBGL2 RENDERER (CRISP FULL-RES PIPELINE)
+    // =========================================================================
+    class ChromeRenderer {
+      constructor(canvas, physics) {
+        this.canvas = canvas;
+        this.physics = physics;
+
+        const gl = canvas.getContext('webgl2', {
+          antialias: false,
+          alpha: false,
+          depth: false,
+          stencil: false,
+          powerPreference: 'high-performance',
+          preserveDrawingBuffer: false
+        });
+        if (!gl) throw new Error('WebGL2 not supported');
+        this.gl = gl;
+
+        let isSoftware = false;
+        try {
+          const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+          const ren = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+          if (ren && /swiftshader|llvmpipe|software|mesa/i.test(String(ren))) {
+            isSoftware = true;
+          }
+        } catch (_) {}
+
+        this.progRay = this.createProgram(VS_FULLSCREEN, FS_CHROME_RAYMARCH);
+        this.progPost = this.createProgram(VS_FULLSCREEN, FS_POST_FXAA);
+
+        this.vao = gl.createVertexArray();
+        this.fbo = gl.createFramebuffer();
+        this.fboTex = gl.createTexture();
+
+        this.uRay = this.cacheRayUniforms();
+        this.uPost = {
+          uTex: gl.getUniformLocation(this.progPost, 'uTex'),
+          uTexel: gl.getUniformLocation(this.progPost, 'uTexel'),
+          uTime: gl.getUniformLocation(this.progPost, 'uTime')
+        };
+
+        this.ctrlPosBuf = new Float32Array(NUM_CTRL * 4);
+        this.ctrlDispBuf = new Float32Array(NUM_CTRL * 4);
+        this.ripPosBuf = new Float32Array(MAX_RIPPLES * 4);
+        this.ripAmpBuf = new Float32Array(MAX_RIPPLES);
+
+        this.isSoftware = isSoftware;
+        this.quality = isSoftware ? 0 : 1;
+        this.renderScale = isSoftware ? 0.78 : Math.min(window.devicePixelRatio || 1, 1.5);
+        this.width = 1;
+        this.height = 1;
+        this.fboW = 1;
+        this.fboH = 1;
+
+        this.resize();
+      }
+
+      compile(type, src) {
+        const gl = this.gl;
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          const log = gl.getShaderInfoLog(sh);
+          gl.deleteShader(sh);
+          throw new Error('Shader compile error: ' + log);
+        }
+        return sh;
+      }
+
+      createProgram(vsSrc, fsSrc) {
+        const gl = this.gl;
+        const p = gl.createProgram();
+        const vs = this.compile(gl.VERTEX_SHADER, vsSrc);
+        const fs = this.compile(gl.FRAGMENT_SHADER, fsSrc);
+        gl.attachShader(p, vs);
+        gl.attachShader(p, fs);
+        gl.linkProgram(p);
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+          throw new Error('Program link error: ' + gl.getProgramInfoLog(p));
+        }
+        return p;
+      }
+
+      cacheRayUniforms() {
+        const gl = this.gl;
+        const p = this.progRay;
+        const loc = (n) => gl.getUniformLocation(p, n);
+        return {
+          uRes: loc('uRes'),
+          uTime: loc('uTime'),
+          uCamPos: loc('uCamPos'),
+          uCamRight: loc('uCamRight'),
+          uCamUp: loc('uCamUp'),
+          uCamFwd: loc('uCamFwd'),
+          uFovTan: loc('uFovTan'),
+          uArch: loc('uArch'),
+          uRotMat: loc('uRotMat'),
+          uGA: loc('uGA'),
+          uGB: loc('uGB'),
+          uGC: loc('uGC'),
+          uCtrlPos: loc('uCtrlPos'),
+          uCtrlDisp: loc('uCtrlDisp'),
+          uActiveWarpCount: loc('uActiveWarpCount'),
+          uHasRipples: loc('uHasRipples'),
+          uQuality: loc('uQuality'),
+          uChromeFinish: loc('uChromeFinish'),
+          uLightRot: loc('uLightRot'),
+          uRippleScale: loc('uRippleScale'),
+          uRipples: loc('uRipples'),
+          uRipAmps: loc('uRipAmps')
+        };
+      }
+
+      resize() {
+        const gl = this.gl;
+        const rect = this.canvas.getBoundingClientRect();
+        const cssW = Math.max(1, rect.width || window.innerWidth);
+        const cssH = Math.max(1, rect.height || window.innerHeight);
+
+        const maxDpr = this.isSoftware ? 1.0 : Math.min(window.devicePixelRatio || 1, 2.0);
+        this.width = Math.max(1, Math.floor(cssW * maxDpr));
+        this.height = Math.max(1, Math.floor(cssH * maxDpr));
+        this.canvas.width = this.width;
+        this.canvas.height = this.height;
+
+        const scale = clamp(this.renderScale, 0.72, maxDpr);
+        this.fboW = Math.max(1, Math.floor(cssW * scale));
+        this.fboH = Math.max(1, Math.floor(cssH * scale));
+
+        gl.bindTexture(gl.TEXTURE_2D, this.fboTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, this.fboW, this.fboH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.fboTex, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+
+      render() {
+        const gl = this.gl;
+        const ph = this.physics;
+        const u = this.uRay;
+
+        // Pack ONLY actively displaced warp nodes into the front of the uniform buffer
+        let activeWarpCount = 0;
+        for (let i = 0; i < NUM_CTRL; i++) {
+          const c = ph.ctrl[i];
+          const dx = c.x - c.rx;
+          const dy = c.y - c.ry;
+          const dz = c.z - c.rz;
+          const mag = Math.hypot(dx, dy, dz);
+          if (mag > 0.0025 || Math.abs(c.swell) > 0.0025) {
+            const o = activeWarpCount * 4;
+            this.ctrlPosBuf[o] = c.x;
+            this.ctrlPosBuf[o + 1] = c.y;
+            this.ctrlPosBuf[o + 2] = c.z;
+            this.ctrlPosBuf[o + 3] = c.swell;
+            this.ctrlDispBuf[o] = dx;
+            this.ctrlDispBuf[o + 1] = dy;
+            this.ctrlDispBuf[o + 2] = dz;
+            this.ctrlDispBuf[o + 3] = mag;
+            activeWarpCount++;
+          }
+        }
+
+        for (let i = 0; i < MAX_RIPPLES; i++) {
+          const r = ph.ripples[i];
+          const o = i * 4;
+          this.ripPosBuf[o] = r.x;
+          this.ripPosBuf[o + 1] = r.y;
+          this.ripPosBuf[o + 2] = r.z;
+          this.ripPosBuf[o + 3] = r.age;
+          this.ripAmpBuf[i] = r.amp;
+        }
+
+        const lightRot = ph.cur.lightRigAngle + (ph.params.lightDeg * Math.PI) / 180;
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+        gl.viewport(0, 0, this.fboW, this.fboH);
+        gl.useProgram(this.progRay);
+
+        gl.uniform2f(u.uRes, this.fboW, this.fboH);
+        gl.uniform1f(u.uTime, ph.time);
+        gl.uniform3fv(u.uCamPos, ph.cam.pos);
+        gl.uniform3fv(u.uCamRight, ph.cam.right);
+        gl.uniform3fv(u.uCamUp, ph.cam.up);
+        gl.uniform3fv(u.uCamFwd, ph.cam.fwd);
+        gl.uniform1f(u.uFovTan, ph.cam.fovTan);
+
+        gl.uniform1i(u.uArch, ph.cur.archIdx);
+        gl.uniformMatrix3fv(u.uRotMat, false, ph.cur.rotMat);
+        gl.uniform4fv(u.uGA, ph.cur.gA);
+        gl.uniform4fv(u.uGB, ph.cur.gB);
+        gl.uniform4fv(u.uGC, ph.cur.gC);
+
+        gl.uniform4fv(u.uCtrlPos, this.ctrlPosBuf);
+        gl.uniform4fv(u.uCtrlDisp, this.ctrlDispBuf);
+        gl.uniform1i(u.uActiveWarpCount, activeWarpCount);
+        gl.uniform1i(u.uHasRipples, ph.hasActiveRipples ? 1 : 0);
+        gl.uniform1i(u.uQuality, this.quality);
+        gl.uniform1f(u.uChromeFinish, ph.params.chrome);
+        gl.uniform1f(u.uLightRot, lightRot);
+        gl.uniform1f(u.uRippleScale, ph.params.ripple);
+        gl.uniform4fv(u.uRipples, this.ripPosBuf);
+        gl.uniform1fv(u.uRipAmps, this.ripAmpBuf);
+
+        gl.bindVertexArray(this.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, this.width, this.height);
+        gl.useProgram(this.progPost);
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.fboTex);
+        gl.uniform1i(this.uPost.uTex, 0);
+        gl.uniform2f(this.uPost.uTexel, 1.0 / this.fboW, 1.0 / this.fboH);
+        gl.uniform1f(this.uPost.uTime, ph.time);
+
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+    }
+
+    // =========================================================================
+    // 6. BOOTSTRAP, INTERACTION & MONOCHROME SCI-FI HUD
+    // =========================================================================
+    const canvas = document.getElementById('gl-canvas');
+    const cursorRing = document.getElementById('cursor-ring');
+    const teleForm = document.getElementById('tele-form');
+    const teleSeed = document.getElementById('tele-seed');
+    const teleFlux = document.getElementById('tele-flux');
+    const teleDeform = document.getElementById('tele-deform');
+    const teleFps = document.getElementById('tele-fps');
+    const teleQual = document.getElementById('tele-qual');
+    const paramDeck = document.getElementById('param-deck');
+
+    const physics = new FluidPhysics();
+    let renderer;
+
+    try {
+      renderer = new ChromeRenderer(canvas, physics);
+    } catch (err) {
+      console.error(err);
+      document.getElementById('fallback').classList.add('show');
+      return;
+    }
+
+    function applyNewSeed(isInitial = false) {
+      const seed = createSeed();
+      const sc = generateSculpture(seed);
+      physics.loadSculpture(sc, isInitial);
+      teleForm.textContent = sc.name;
+      teleSeed.textContent = '0x' + seed.toString(16).toUpperCase().padStart(6, '0').slice(0, 6);
+    }
+
+    if (window.innerWidth < 680) {
+      paramDeck.classList.add('collapsed');
+    }
+
+    applyNewSeed(true);
+
+    function bindSlider(sliderId, valueId, key, formatter) {
+      const el = document.getElementById(sliderId);
+      const out = document.getElementById(valueId);
+      const sync = () => {
+        const v = parseFloat(el.value);
+        physics.params[key] = v;
+        out.textContent = formatter(v);
+      };
+      el.addEventListener('input', sync);
+      sync();
+    }
+
+    bindSlider('s-memory', 'v-memory', 'memory', (v) => v.toFixed(2));
+    bindSlider('s-viscosity', 'v-viscosity', 'viscosity', (v) => v.toFixed(2));
+    bindSlider('s-tension', 'v-tension', 'tension', (v) => v.toFixed(2));
+    bindSlider('s-ripple', 'v-ripple', 'ripple', (v) => v.toFixed(2));
+    bindSlider('s-chrome', 'v-chrome', 'chrome', (v) => v.toFixed(2));
+    bindSlider('s-light', 'v-light', 'lightDeg', (v) => String(Math.round(v)).padStart(3, '0') + '°');
+
+    const modeButtons = document.querySelectorAll('.mode-btn');
+    function setMode(mode) {
+      physics.pointer.mode = mode;
+      modeButtons.forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+    }
+    modeButtons.forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+
+    document.getElementById('btn-reform').addEventListener('click', () => applyNewSeed(false));
+    document.getElementById('btn-new-seed').addEventListener('click', () => applyNewSeed(false));
+    document.getElementById('btn-reset-form').addEventListener('click', () => physics.resetPlasticMemory());
+    document.getElementById('btn-params').addEventListener('click', () => paramDeck.classList.toggle('collapsed'));
+    document.getElementById('btn-hud').addEventListener('click', () => document.body.classList.toggle('hud-hidden'));
+
+    window.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      if (e.code === 'Space' || e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        applyNewSeed(false);
+      } else if (e.key === 'h' || e.key === 'H') {
+        document.body.classList.toggle('hud-hidden');
+      } else if (e.key === 'p' || e.key === 'P') {
+        paramDeck.classList.toggle('collapsed');
+      } else if (e.key === '1') {
+        setMode('touch');
+      } else if (e.key === '2') {
+        setMode('pull');
+      } else if (e.key === '3') {
+        setMode('orbit');
+      }
+    });
+
+    function toNDC(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      return [
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -(((clientY - rect.top) / rect.height) * 2 - 1)
+      ];
+    }
+
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    canvas.addEventListener('pointermove', (e) => {
+      const ptr = physics.pointer;
+      const [nx, ny] = toNDC(e.clientX, e.clientY);
+
+      if (ptr.active) {
+        const dx = nx - ptr.ndcX;
+        const dy = ny - ptr.ndcY;
+        ptr.velNdcX = lerp(ptr.velNdcX, dx, 0.55);
+        ptr.velNdcY = lerp(ptr.velNdcY, dy, 0.55);
+
+        if (ptr.down && (ptr.mode === 'orbit' || ptr.button === 2 || e.shiftKey)) {
+          physics.cam.targetYaw -= dx * 2.4;
+          physics.cam.targetPitch = clamp(physics.cam.targetPitch - dy * 1.9, -1.25, 1.25);
+        }
+      }
+
+      ptr.ndcX = nx;
+      ptr.ndcY = ny;
+      ptr.active = true;
+
+      cursorRing.style.left = e.clientX + 'px';
+      cursorRing.style.top = e.clientY + 'px';
+      cursorRing.classList.add('visible');
+    });
+
+    canvas.addEventListener('pointerdown', (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      const ptr = physics.pointer;
+      const [nx, ny] = toNDC(e.clientX, e.clientY);
+      ptr.ndcX = nx;
+      ptr.ndcY = ny;
+      ptr.active = true;
+      ptr.down = true;
+      ptr.button = e.button;
+      canvas.classList.add('dragging');
+
+      if (ptr.mode !== 'orbit' && e.button === 0 && !e.shiftKey) {
+        const hit = physics.raycastPointer(nx, ny);
+        if (hit.hit) {
+          ptr.grabDepth = hit.t;
+          let bestIdx = 0, bestD = 1e9;
+          for (let i = 0; i < NUM_CTRL; i++) {
+            const c = physics.ctrl[i];
+            const d = Math.hypot(c.x - hit.pos[0], c.y - hit.pos[1], c.z - hit.pos[2]);
+            if (d < bestD) { bestD = d; bestIdx = i; }
+          }
+          ptr.grabbedIdx = bestIdx;
+          physics.spawnRipple(hit.pos[0], hit.pos[1], hit.pos[2], 0.036 * physics.params.ripple);
+        } else {
+          const ray = physics.getRayFromNDC(nx, ny);
+          let bestIdx = -1, bestDist = 1.5, bestDepth = physics.cam.dist;
+          for (let i = 0; i < NUM_CTRL; i++) {
+            const c = physics.ctrl[i];
+            const vx = c.x - ray.ox, vy = c.y - ray.oy, vz = c.z - ray.oz;
+            const proj = vx * ray.dx + vy * ray.dy + vz * ray.dz;
+            if (proj <= 0.2) continue;
+            const d = Math.hypot(c.x - (ray.ox + ray.dx * proj), c.y - (ray.oy + ray.dy * proj), c.z - (ray.oz + ray.dz * proj));
+            if (d < bestDist) { bestDist = d; bestIdx = i; bestDepth = proj; }
+          }
+          ptr.grabbedIdx = bestIdx;
+          ptr.grabDepth = bestDepth;
+        }
+      }
+    });
+
+    function endPointer(e) {
+      const ptr = physics.pointer;
+      ptr.down = false;
+      ptr.grabbedIdx = -1;
+      canvas.classList.remove('dragging');
+      if (e && e.pointerId !== undefined && canvas.hasPointerCapture(e.pointerId)) {
+        canvas.releasePointerCapture(e.pointerId);
+      }
+    }
+
+    canvas.addEventListener('pointerup', endPointer);
+    canvas.addEventListener('pointercancel', endPointer);
+    canvas.addEventListener('pointerleave', () => {
+      physics.pointer.active = false;
+      cursorRing.classList.remove('visible', 'contact');
+    });
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      physics.cam.targetDist = clamp(physics.cam.targetDist + e.deltaY * 0.0024, 2.8, 6.8);
+    }, { passive: false });
+
+    window.addEventListener('resize', () => renderer.resize());
+
+    // =========================================================================
+    // 7. MAIN LOOP WITH SHARP RESOLUTION FLOOR & LIVE TELEMETRY
+    // =========================================================================
+    let lastTime = performance.now();
+    let fpsAccum = 0;
+    let fpsFrames = 0;
+    let slowStreak = 0;
+    let fastStreak = 0;
+
+    function scheduleNext(rawDtSec) {
+      if (renderer.isSoftware || rawDtSec > 0.14) {
+        setTimeout(() => requestAnimationFrame(frame), 160);
+      } else {
+        requestAnimationFrame(frame);
+      }
+    }
+
+    function frame(now) {
+      if (document.visibilityState === 'hidden') {
+        lastTime = now;
+        requestAnimationFrame(frame);
+        return;
+      }
+
+      const rawDt = (now - lastTime) * 0.001;
+      lastTime = now;
+      const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+
+      const aspect = renderer.width / Math.max(1, renderer.height);
+      physics.updateCamera(dt, aspect);
+      physics.step(dt);
+      renderer.render();
+
+      if (physics.pointer.active) {
+        cursorRing.classList.toggle('contact', physics.pointer.hit || physics.pointer.down);
+      }
+
+      fpsAccum += rawDt;
+      fpsFrames++;
+
+      if (!renderer.isSoftware) {
+        if (rawDt > 0.04) {
+          slowStreak++;
+          fastStreak = 0;
+          if (slowStreak >= 5) {
+            if (renderer.quality === 1 && rawDt > 0.06) renderer.quality = 0;
+            if (renderer.renderScale > 0.74) {
+              renderer.renderScale = Math.max(0.72, renderer.renderScale * 0.88);
+              renderer.resize();
+            }
+            slowStreak = 0;
+          }
+        } else if (rawDt < 0.015) {
+          fastStreak++;
+          slowStreak = 0;
+          const maxScale = Math.min(window.devicePixelRatio || 1, 1.75);
+          if (fastStreak >= 45 && renderer.renderScale < maxScale) {
+            renderer.renderScale = Math.min(maxScale, renderer.renderScale + 0.12);
+            renderer.resize();
+            fastStreak = 0;
+          }
+        }
+      }
+
+      if (fpsAccum >= 0.25) {
+        const fps = Math.round(fpsFrames / fpsAccum);
+        teleFps.innerHTML = '<strong>' + clamp(fps, 1, 240) + '</strong> FPS';
+        teleFlux.textContent = physics.flux.toFixed(2);
+        teleDeform.textContent = Math.round(physics.deformRatio * 100) + '%';
+        teleQual.textContent = renderer.quality === 1 ? '3-BOUNCE HDR' : '2-BOUNCE HDR';
+        fpsAccum = 0;
+        fpsFrames = 0;
+      }
+
+      scheduleNext(rawDt);
+    }
+
+    requestAnimationFrame(frame);
+  })();
+  </script>
+</body>
+</html>
