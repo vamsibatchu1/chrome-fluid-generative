@@ -836,9 +836,9 @@
         return applyMat3(m, lx, ly, lz);
       }
 
-      loadSculpture(sc, isInitial = false) {
+      loadSculpture(sc, isInitial = false, skipSwirl = false) {
         this.targetSculpture = sc;
-        this.reformPulse = 1.0;
+        this.reformPulse = skipSwirl ? 0.0 : 1.0;
 
         if (isInitial) {
           this.cur.archIdx = sc.archIdx;
@@ -857,8 +857,12 @@
           const c = this.ctrl[i];
           c.rx = rx; c.ry = ry; c.rz = rz;
           c.px = 0; c.py = 0; c.pz = 0;
+          c.swell = 0;
 
-          if (isInitial) {
+          if (skipSwirl) {
+            c.x = rx; c.y = ry; c.z = rz;
+            c.vx = 0; c.vy = 0; c.vz = 0;
+          } else if (isInitial) {
             // Subtle liquid settling pulse on page refresh
             const ang = (i / NUM_CTRL) * Math.PI * 2;
             c.x = rx + Math.cos(ang + 0.8) * 0.16;
@@ -1793,7 +1797,7 @@
 
         this.isSoftware = isSoftware;
         this.quality = isSoftware ? 0 : 1;
-        this.renderScale = isSoftware ? 0.78 : Math.min(window.devicePixelRatio || 1, 1.5);
+        this.renderScale = isSoftware ? 0.62 : Math.min(window.devicePixelRatio || 1, 1.5);
         this.width = 1;
         this.height = 1;
         this.fboW = 1;
@@ -1873,7 +1877,8 @@
         this.canvas.width = this.width;
         this.canvas.height = this.height;
 
-        const scale = clamp(this.renderScale, 0.72, maxDpr);
+        const minScale = this.isSoftware ? 0.55 : 0.72;
+        const scale = clamp(this.renderScale, minScale, maxDpr);
         this.fboW = Math.max(1, Math.floor(cssW * scale));
         this.fboH = Math.max(1, Math.floor(cssH * scale));
 
@@ -2001,7 +2006,7 @@
     function applyNewSeed(isInitial = false) {
       const seed = createSeed();
       const sc = generateSculpture(seed);
-      physics.loadSculpture(sc, isInitial);
+      physics.loadSculpture(sc, isInitial, isInitial && renderer.isSoftware);
       teleForm.textContent = sc.name;
       teleSeed.textContent = '0x' + seed.toString(16).toUpperCase().padStart(6, '0').slice(0, 6);
     }
