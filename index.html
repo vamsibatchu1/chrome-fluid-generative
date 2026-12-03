@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>HG-01 // Generative Liquid Chrome Fluid</title>
-  <meta name="description" content="Interactive 60fps WebGL2 generative liquid chrome sculpture with plastic-elastic fluid physics, 2D surface wave ripples, and monochrome studio reflections." />
+  <meta name="description" content="Interactive 60fps WebGL2 generative liquid chrome sculpture with plastic-elastic fluid physics, 2D surface wave ripples, AR camera reflections, and studio lighting rigs." />
   <style>
     *, *::before, *::after {
       box-sizing: border-box;
@@ -20,7 +20,7 @@
       --fg-30: rgba(255, 255, 255, 0.28);
       --fg-16: rgba(255, 255, 255, 0.16);
       --fg-08: rgba(255, 255, 255, 0.08);
-      --panel-bg: rgba(0, 0, 0, 0.68);
+      --panel-bg: rgba(0, 0, 0, 0.70);
       --mono: 'JetBrains Mono', 'SFMono-Regular', 'SF Mono', 'Fira Code', 'Menlo', 'Consolas', ui-monospace, monospace;
     }
 
@@ -49,9 +49,7 @@
       cursor: crosshair;
     }
 
-    #gl-canvas.dragging {
-      cursor: grabbing;
-    }
+    #gl-canvas.dragging { cursor: grabbing; }
 
     /* Corner optical registration reticles */
     .reticle {
@@ -97,60 +95,35 @@
       pointer-events: none !important;
     }
 
-    .telemetry {
+    /* Ephemeral sci-fi status toast (auto-fades; zero static header clutter) */
+    #toast {
       position: fixed;
       top: 24px;
-      left: 28px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      pointer-events: none;
-      text-transform: uppercase;
-      transition: opacity 0.25s ease;
-    }
-
-    .brand-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.2em;
+      left: 50%;
+      transform: translateX(-50%) translateY(-6px);
+      background: var(--panel-bg);
+      border: 1px solid var(--fg-30);
       color: var(--fg);
+      font-family: var(--mono);
+      font-size: 9.5px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      padding: 7px 14px;
+      pointer-events: none;
+      opacity: 0;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      white-space: nowrap;
+      z-index: 30;
     }
 
-    .brand-mark {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 14px;
-      height: 14px;
-      border: 1px solid var(--fg-55);
-      font-size: 9px;
-      letter-spacing: 0;
-      line-height: 1;
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
     }
 
-    .tele-line {
-      font-size: 10px;
-      color: var(--fg-55);
-      letter-spacing: 0.14em;
-      font-variant-numeric: tabular-nums;
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      flex-wrap: wrap;
-    }
-
-    .tele-line strong {
-      color: var(--fg-85);
-      font-weight: 500;
-    }
-
-    .tele-sep {
-      opacity: 0.35;
-    }
-
+    /* Top-right square icon buttons */
     .top-actions {
       position: fixed;
       top: 22px;
@@ -180,6 +153,8 @@
       flex-shrink: 0;
     }
 
+    .sci-btn.hidden { display: none; }
+
     .sci-btn svg,
     .mode-btn svg {
       width: 19px;
@@ -197,9 +172,7 @@
       background: rgba(255, 255, 255, 0.12);
     }
 
-    .sci-btn:active {
-      transform: scale(0.95);
-    }
+    .sci-btn:active { transform: scale(0.95); }
 
     .sci-btn.active {
       background: var(--fg);
@@ -207,13 +180,15 @@
       border-color: var(--fg);
     }
 
+    /* Bottom-left square icon groups */
     .bottom-left {
       position: fixed;
       bottom: 22px;
       left: 24px;
       display: flex;
-      flex-direction: column;
-      gap: 8px;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
       pointer-events: auto;
       transition: opacity 0.25s ease;
     }
@@ -249,18 +224,23 @@
       color: #000000;
     }
 
+    /* Bottom-right collapsible parameter & optics deck */
     .param-deck-wrap {
       position: fixed;
       bottom: 22px;
       right: 24px;
-      width: 262px;
+      width: 274px;
+      max-height: calc(100vh - 104px);
+      overflow-y: auto;
       pointer-events: auto;
       display: flex;
       flex-direction: column;
       align-items: flex-end;
       gap: 8px;
       transition: opacity 0.25s ease;
+      scrollbar-width: none;
     }
+    .param-deck-wrap::-webkit-scrollbar { display: none; }
 
     .param-deck {
       width: 100%;
@@ -294,6 +274,44 @@
       letter-spacing: 0.12em;
     }
 
+    /* Segmented monochrome selectors for Material & Light Rig */
+    .seg-section {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .seg-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border: 1px solid var(--fg-30);
+    }
+
+    .seg-btn {
+      appearance: none;
+      background: transparent;
+      color: var(--fg-55);
+      border: none;
+      border-right: 1px solid var(--fg-16);
+      font-family: var(--mono);
+      font-size: 8.5px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 7px 2px;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease;
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    .seg-btn:last-child { border-right: none; }
+    .seg-btn:hover { color: var(--fg); background: var(--fg-08); }
+    .seg-btn.active {
+      background: var(--fg);
+      color: #000000;
+      font-weight: 600;
+    }
+
     .slider-row {
       display: flex;
       flex-direction: column;
@@ -305,7 +323,7 @@
       justify-content: space-between;
       align-items: baseline;
       font-size: 9.5px;
-      letter-spacing: 0.15em;
+      letter-spacing: 0.14em;
       text-transform: uppercase;
     }
 
@@ -339,9 +357,7 @@
       transition: transform 0.12s ease;
     }
 
-    input[type="range"].sci-slider:hover::-webkit-slider-thumb {
-      transform: scale(1.25);
-    }
+    input[type="range"].sci-slider:hover::-webkit-slider-thumb { transform: scale(1.25); }
 
     input[type="range"].sci-slider::-moz-range-track {
       height: 1px;
@@ -360,10 +376,16 @@
     .deck-footer {
       display: flex;
       align-items: center;
-      justify-content: flex-end;
+      justify-content: space-between;
       gap: 8px;
       padding-top: 8px;
       border-top: 1px solid var(--fg-16);
+    }
+
+    .deck-footer-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
 
     .deck-footer .sci-btn {
@@ -428,11 +450,12 @@
     }
 
     @media (max-width: 680px) {
-      .top-actions { top: 16px; right: 16px; gap: 8px; }
-      .bottom-left { bottom: 16px; left: 16px; }
-      .param-deck-wrap { bottom: 72px; right: 16px; width: 252px; }
-      .sci-btn, .mode-btn { width: 46px; height: 46px; }
-      .sci-btn svg, .mode-btn svg { width: 20px; height: 20px; }
+      .top-actions { top: 16px; right: 16px; gap: 6px; }
+      .bottom-left { bottom: 16px; left: 16px; right: 16px; justify-content: space-between; gap: 8px; }
+      .param-deck-wrap { bottom: 72px; right: 16px; width: calc(100vw - 32px); max-width: 290px; max-height: calc(100vh - 156px); }
+      .sci-btn, .mode-btn { width: 44px; height: 44px; }
+      .sci-btn svg, .mode-btn svg { width: 19px; height: 19px; }
+      #toast { top: 70px; font-size: 9px; }
       #cursor-ring { display: none; }
     }
   </style>
@@ -446,18 +469,27 @@
   <div class="reticle br"></div>
 
   <div id="cursor-ring"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
 
   <div id="hud">
     <div class="top-actions">
-      <!-- Lucide: refresh-cw -->
+      <!-- Lucide: switch-camera (visible only when AR Camera Reflection is active) -->
+      <button id="btn-cam-flip" class="sci-btn hud-hideable hidden" aria-label="Flip reflection camera" title="Flip Camera">
+        <svg viewBox="0 0 24 24"><path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/><path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/><circle cx="12" cy="12" r="3"/><path d="m18 22-3-3 3-3"/><path d="m6 2 3 3-3 3"/></svg>
+      </button>
+      <!-- Lucide: camera (AR Live Mirror Chrome Reflection) -->
+      <button id="btn-camera" class="sci-btn hud-hideable" aria-label="Live camera reflection" title="AR Camera Reflection (C)">
+        <svg viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+      </button>
+      <!-- Lucide: refresh-cw (Reform new sculpture) -->
       <button id="btn-reform" class="sci-btn hud-hideable" aria-label="Reform sculpture" title="Reform (Space)">
         <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
       </button>
-      <!-- Lucide: sliders-horizontal -->
+      <!-- Lucide: sliders-horizontal (Fluid & Optics Deck) -->
       <button id="btn-params" class="sci-btn hud-hideable" aria-label="Toggle parameters" title="Parameters (P)">
         <svg viewBox="0 0 24 24"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>
       </button>
-      <!-- Lucide: eye -->
+      <!-- Lucide: eye (Toggle HUD) -->
       <button id="btn-hud" class="sci-btn" aria-label="Toggle HUD" title="Toggle HUD (H)">
         <svg viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
       </button>
@@ -466,16 +498,35 @@
     <div class="bottom-left hud-hideable">
       <div class="mode-group" role="group" aria-label="Interaction mode">
         <!-- Lucide: hand (Touch & Ripple) -->
-        <button class="mode-btn active" data-mode="touch" aria-label="Touch & ripple mode" title="Touch & Ripple (1)">
+        <button class="mode-btn active" data-mode="touch" aria-label="Touch & ripple mode" title="Touch & Ripple (1) · Double-tap Shockwave">
           <svg viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
         </button>
         <!-- Lucide: move (Pull & Sculpt) -->
         <button class="mode-btn" data-mode="pull" aria-label="Pull & sculpt mode" title="Pull & Sculpt (2)">
           <svg viewBox="0 0 24 24"><polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="22"/></svg>
         </button>
+        <!-- Lucide: vortex / loader-pinwheel (Magnetic Vortex) -->
+        <button class="mode-btn" data-mode="vortex" aria-label="Magnetic vortex mode" title="Magnetic Vortex (3)">
+          <svg viewBox="0 0 24 24"><path d="M22 12a1 1 0 0 1-10 0 1 1 0 0 0-10 0"/><path d="M7 20.7a1 1 0 1 1 5-8.7 1 1 0 1 0 5-8.6"/><path d="M7 3.3a1 1 0 1 1 5 8.6 1 1 0 1 0 5 8.6"/><circle cx="12" cy="12" r="10"/></svg>
+        </button>
         <!-- Lucide: orbit (3D Orbit) -->
-        <button class="mode-btn" data-mode="orbit" aria-label="3D orbit mode" title="3D Orbit (3)">
+        <button class="mode-btn" data-mode="orbit" aria-label="3D orbit mode" title="3D Orbit (4)">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M10.4 21.9a10 10 0 0 0 9.941-15.416"/><path d="M13.5 2.1a10 10 0 0 0-9.841 15.416"/></svg>
+        </button>
+      </div>
+
+      <div class="mode-group" role="group" aria-label="Time & motion toys">
+        <!-- Bullet-time Slow-Mo / Freeze toggle (Lucide: snowflake / gauge) -->
+        <button id="btn-time" class="mode-btn" aria-label="Bullet-time freeze and slow-mo" title="Bullet-Time: 1x / 0.15x / Freeze (F)">
+          <svg id="icon-time" viewBox="0 0 24 24"><line x1="2" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="22"/><path d="m20 16-4-4 4-4"/><path d="m4 8 4 4-4 4"/><path d="m16 4-4 4-4-4"/><path d="m8 20 4-4 4 4"/></svg>
+        </button>
+        <!-- Lucide: infinity (Auto-Morph Gallery Mode) -->
+        <button id="btn-automorph" class="mode-btn" aria-label="Auto-morph gallery mode" title="Auto-Morph Gallery (A)">
+          <svg viewBox="0 0 24 24"><path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z"/></svg>
+        </button>
+        <!-- Lucide: compass (Gyro Tilt Slosh & Shake-to-Reform) -->
+        <button id="btn-gyro" class="mode-btn" aria-label="Gyroscope tilt and shake to reform" title="Gyro Tilt & Shake-to-Reform (G)">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
         </button>
       </div>
     </div>
@@ -483,8 +534,34 @@
     <aside class="param-deck-wrap hud-hideable">
       <div id="param-deck" class="param-deck">
         <div class="deck-header">
-          <span>FLUID TELEMETRY</span>
+          <span>FLUID &amp; OPTICS</span>
           <span class="tag">MSAA · 120HZ</span>
+        </div>
+
+        <div class="seg-section">
+          <div class="slider-meta">
+            <span class="slider-label">MATERIAL</span>
+            <span class="slider-val" id="v-material">MERCURY</span>
+          </div>
+          <div class="seg-grid" id="mat-group">
+            <button class="seg-btn active" data-mat="0">HG</button>
+            <button class="seg-btn" data-mat="1">IRID</button>
+            <button class="seg-btn" data-mat="2">GLASS</button>
+            <button class="seg-btn" data-mat="3">OBSID</button>
+          </div>
+        </div>
+
+        <div class="seg-section">
+          <div class="slider-meta">
+            <span class="slider-label">STUDIO RIG</span>
+            <span class="slider-val" id="v-rig">SOFTBOX</span>
+          </div>
+          <div class="seg-grid" id="rig-group">
+            <button class="seg-btn active" data-rig="0">BOX</button>
+            <button class="seg-btn" data-rig="1">RING</button>
+            <button class="seg-btn" data-rig="2">SLIT</button>
+            <button class="seg-btn" data-rig="3">ECLP</button>
+          </div>
         </div>
 
         <div class="slider-row">
@@ -521,7 +598,7 @@
 
         <div class="slider-row">
           <div class="slider-meta">
-            <label class="slider-label" for="s-chrome">CHROME EXPOSURE</label>
+            <label class="slider-label" for="s-chrome">EXPOSURE</label>
             <span class="slider-val" id="v-chrome">0.62</span>
           </div>
           <input id="s-chrome" class="sci-slider" type="range" min="0" max="1" step="0.01" value="0.62" />
@@ -529,21 +606,27 @@
 
         <div class="slider-row">
           <div class="slider-meta">
-            <label class="slider-label" for="s-light">STUDIO RIG ANGLE</label>
+            <label class="slider-label" for="s-light">RIG ANGLE</label>
             <span class="slider-val" id="v-light">000°</span>
           </div>
           <input id="s-light" class="sci-slider" type="range" min="0" max="360" step="1" value="0" />
         </div>
 
         <div class="deck-footer">
-          <!-- Lucide: rotate-ccw (Reset Plastic Memory) -->
-          <button id="btn-reset-form" class="sci-btn" aria-label="Reset plastic memory" title="Reset Plastic Memory">
-            <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+          <!-- Lucide: zap (Shockwave Detonation) -->
+          <button id="btn-shockwave" class="sci-btn" aria-label="Detonate shockwave" title="Shockwave Blast (X)">
+            <svg viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>
           </button>
-          <!-- Lucide: shuffle (New Seed) -->
-          <button id="btn-new-seed" class="sci-btn" aria-label="New generative seed" title="New Generative Seed">
-            <svg viewBox="0 0 24 24"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg>
-          </button>
+          <div class="deck-footer-right">
+            <!-- Lucide: rotate-ccw (Reset Plastic Memory) -->
+            <button id="btn-reset-form" class="sci-btn" aria-label="Reset plastic memory" title="Reset Plastic Memory">
+              <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+            </button>
+            <!-- Lucide: shuffle (New Seed) -->
+            <button id="btn-new-seed" class="sci-btn" aria-label="New generative seed" title="New Generative Seed">
+              <svg viewBox="0 0 24 24"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg>
+            </button>
+          </div>
         </div>
       </div>
     </aside>
@@ -558,1497 +641,97 @@
     </div>
   </div>
 
-  <script>
-  (() => {
-    'use strict';
-
-    // =========================================================================
-    // 1. CONSTANTS, MATH & PRNG
-    // =========================================================================
-    const MESH_U = 160;   // High-density around ring (2.25 deg/step -> razor-smooth silhouettes)
-    const MESH_V = 64;    // High-density around tube cross-section -> glass-smooth reflections
-    const NUM_SPINE = 20; // Coupled plastic-elastic macro physics spine nodes
-    const WAVE_U = 40;    // Periodic 2D liquid-surface wave simulation grid U
-    const WAVE_V = 20;    // Periodic 2D liquid-surface wave simulation grid V
-    const CUBE_SIZE = 512;
+  <script type="module">
+    import {
+      NUM_SPINE,
+      createSeed,
+      generateSculpture,
+      LiquidChromePhysics
+    } from './js/physics-toys.js';
+    import {
+      MATERIALS,
+      LIGHT_RIGS,
+      ChromeSceneRenderer
+    } from './js/shaders.js';
+    import {
+      Haptics,
+      CameraReflector,
+      MotionController
+    } from './js/sensors.js';
 
     const lerp = (a, b, t) => a + (b - a) * t;
     const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
-    function createSeed() {
-      if (window.crypto && window.crypto.getRandomValues) {
-        const arr = new Uint32Array(1);
-        window.crypto.getRandomValues(arr);
-        return arr[0] >>> 0;
-      }
-      return ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
-    }
-
-    function mulberry32(seed) {
-      let a = seed >>> 0;
-      return function () {
-        a |= 0;
-        a = (a + 0x6d2b79f5) | 0;
-        let t = Math.imul(a ^ (a >>> 15), 1 | a);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-      };
-    }
-
-    function mat4Perspective(fovRad, aspect, near, far) {
-      const f = 1.0 / Math.tan(fovRad * 0.5);
-      const nf = 1.0 / (near - far);
-      return new Float32Array([
-        f / aspect, 0, 0, 0,
-        0, f, 0, 0,
-        0, 0, (far + near) * nf, -1,
-        0, 0, (2 * far * near) * nf, 0
-      ]);
-    }
-
-    function mat4LookAt(eye, target, up) {
-      let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
-      let len = Math.hypot(zx, zy, zz) || 1;
-      zx /= len; zy /= len; zz /= len;
-
-      let xx = up[1] * zz - up[2] * zy;
-      let xy = up[2] * zx - up[0] * zz;
-      let xz = up[0] * zy - up[1] * zx;
-      len = Math.hypot(xx, xy, xz) || 1;
-      xx /= len; xy /= len; xz /= len;
-
-      let yx = zy * xz - zz * xy;
-      let yy = zz * xx - zx * xz;
-      let yz = zx * xy - zy * xx;
-
-      return new Float32Array([
-        xx, yx, zx, 0,
-        xy, yy, zy, 0,
-        xz, yz, zz, 0,
-        -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
-        -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
-        -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
-        1
-      ]);
-    }
-
-    function mat4Mul(a, b) {
-      const out = new Float32Array(16);
-      for (let c = 0; c < 4; c++) {
-        for (let r = 0; r < 4; r++) {
-          out[c * 4 + r] =
-            a[0 * 4 + r] * b[c * 4 + 0] +
-            a[1 * 4 + r] * b[c * 4 + 1] +
-            a[2 * 4 + r] * b[c * 4 + 2] +
-            a[3 * 4 + r] * b[c * 4 + 3];
-        }
-      }
-      return out;
-    }
-
-    function rotateXYZ(x, y, z, rx, ry, rz) {
-      const cx = Math.cos(rx), sx = Math.sin(rx);
-      const cy = Math.cos(ry), sy = Math.sin(ry);
-      const cz = Math.cos(rz), sz = Math.sin(rz);
-      const y1 = y * cx - z * sx, z1 = y * sx + z * cx;
-      const x2 = x * cy + z1 * sy, z2 = -x * sy + z1 * cy;
-      return [x2 * cz - y1 * sz, x2 * sz + y1 * cz, z2];
-    }
-
-    // =========================================================================
-    // 2. GENERATIVE SCULPTURAL TOPOLOGY ENGINE (6 CINEMA4D-STYLE ARCHETYPES)
-    // =========================================================================
-    const ARCHETYPES = [
-      'LIQUID_TOROID',
-      'SCULPTED_CROWN',
-      'MOLTEN_LOOP',
-      'INFINITY_RIBBON',
-      'TREFOIL_KNOT',
-      'MERCURY_RING'
-    ];
-
-    function generateSculpture(seed, forcedArch = -1) {
-      const rng = mulberry32(seed);
-      const rand = (lo, hi) => lo + rng() * (hi - lo);
-
-      let archIdx;
-      if (forcedArch >= 0) {
-        archIdx = forcedArch % ARCHETYPES.length;
-      } else {
-        const roll = rng();
-        if (roll < 0.28) archIdx = 0;      // LIQUID_TOROID (closest to IMG_0142.jpeg!)
-        else if (roll < 0.48) archIdx = 1; // SCULPTED_CROWN
-        else if (roll < 0.66) archIdx = 2; // MOLTEN_LOOP
-        else if (roll < 0.80) archIdx = 3; // INFINITY_RIBBON
-        else if (roll < 0.91) archIdx = 4; // TREFOIL_KNOT
-        else archIdx = 5;                  // MERCURY_RING
-      }
-
-      const name = ARCHETYPES[archIdx];
-      const rx = rand(-0.42, 0.42);
-      const ry = rand(-0.48, 0.48);
-      const rz = rand(-0.60, 0.60);
-
-      const ph1 = rand(0, Math.PI * 2);
-      const ph2 = rand(0, Math.PI * 2);
-      const ph3 = rand(0, Math.PI * 2);
-
-      const spine = [];
-
-      // Evaluate parametric 3D sculptural spine at NUM_SPINE nodes
-      for (let i = 0; i < NUM_SPINE; i++) {
-        const u = i / NUM_SPINE;
-        const a = u * Math.PI * 2;
-        let x = 0, y = 0, z = 0;
-        let rad = 0.42;       // Base tube radius
-        let flat = 0.26;      // Cross-section anisotropy (sculpted ribbon fullness)
-        let twist = 0.0;      // Cross-section twist angle
-
-        if (archIdx === 0) {
-          // LIQUID_TOROID — sculptural sibling of IMG_0142.jpeg:
-          // Wide organic hollow, voluptuous asymmetric cheeks, graceful 3D saddle wave
-          const R = 1.06 + 0.17 * Math.sin(2 * a + ph1) + 0.11 * Math.cos(3 * a + ph2) + 0.05 * Math.sin(4 * a + ph3);
-          x = R * Math.cos(a) * rand(0.99, 1.01);
-          y = R * Math.sin(a) * (0.94 + 0.08 * Math.cos(ph3));
-          z = 0.26 * Math.sin(2 * a + ph2) + 0.13 * Math.cos(3 * a + ph1);
-          rad = 0.42 + 0.12 * Math.sin(3 * a + ph1) + 0.06 * Math.cos(2 * a + ph3);
-          flat = 0.28 + 0.10 * Math.sin(2 * a + ph2);
-          twist = a + ph2;
-        } else if (archIdx === 1) {
-          // SCULPTED_CROWN — high-amplitude cresting liquid crown with deep curved valleys
-          const R = 1.08 + 0.22 * Math.sin(3 * a + ph1) + 0.09 * Math.cos(2 * a + ph2);
-          x = R * Math.cos(a);
-          y = R * Math.sin(a);
-          z = 0.36 * Math.sin(3 * a + ph2) + 0.14 * Math.cos(2 * a + ph3);
-          rad = 0.39 + 0.13 * Math.sin(3 * a + ph3) + 0.05 * Math.cos(4 * a + ph1);
-          flat = 0.32;
-          twist = 2 * a + ph1;
-        } else if (archIdx === 2) {
-          // MOLTEN_LOOP — asymmetric heavy mercury loop with pinched saddle & fat lobe
-          const squash = rand(0.86, 1.12);
-          const R = 1.04 + 0.24 * Math.sin(2 * a + ph1) + 0.10 * Math.sin(a + ph2);
-          x = R * Math.cos(a) * squash;
-          y = R * Math.sin(a) / Math.sqrt(squash);
-          z = 0.32 * Math.sin(2 * a + ph3) + 0.16 * Math.sin(a + ph1);
-          rad = 0.44 + 0.13 * Math.sin(2 * a + ph2) + 0.05 * Math.cos(3 * a + ph3);
-          flat = 0.24;
-          twist = a + ph3;
-        } else if (archIdx === 3) {
-          // INFINITY_RIBBON — sculpted 3D figure-8 liquid ribbon crossing in Z depth
-          const denom = 1.0 + 0.45 * Math.sin(a) * Math.sin(a);
-          x = 1.38 * Math.cos(a) / denom;
-          y = 1.12 * Math.sin(a) * Math.cos(a) / denom + 0.16 * Math.sin(a + ph1);
-          z = 0.44 * Math.sin(a) + 0.15 * Math.cos(3 * a + ph2);
-          rad = 0.35 + 0.10 * Math.abs(Math.cos(a + ph3 * 0.2)) + 0.04 * Math.sin(2 * a + ph1);
-          flat = 0.30;
-          twist = a * 2.0 + ph2;
-        } else if (archIdx === 4) {
-          // TREFOIL_KNOT — lush interwoven (2,3) liquid chrome knot with glossy tunnels
-          const s = 0.49;
-          x = s * (Math.sin(a + ph1) + 2.0 * Math.sin(2 * a + ph1));
-          y = s * (Math.cos(a + ph1) - 2.0 * Math.cos(2 * a + ph1));
-          z = -0.44 * Math.sin(3 * a + ph1);
-          rad = 0.31 + 0.07 * Math.sin(3 * a + ph2) + 0.04 * Math.cos(2 * a + ph3);
-          flat = 0.22;
-          twist = 3 * a + ph1;
-        } else {
-          // MERCURY_RING — sleek undulating liquid mercury loop with sculpted liquid ridges
-          const R = 1.10 + 0.18 * Math.cos(2 * a + ph1) + 0.14 * Math.sin(3 * a + ph2);
-          x = R * Math.cos(a);
-          y = R * Math.sin(a);
-          z = 0.28 * Math.cos(2 * a + ph3) + 0.16 * Math.sin(4 * a + ph1);
-          rad = 0.40 + 0.11 * Math.cos(4 * a + ph2) + 0.06 * Math.sin(2 * a + ph3);
-          flat = 0.30;
-          twist = a + ph1;
-        }
-
-        const [tx, ty, tz] = rotateXYZ(x, y, z, rx, ry, rz);
-        spine.push({ x: tx, y: ty, z: tz, rad, flat, twist });
-      }
-
-      // Recenter exact centroid to origin & normalize bounding radius so sculpture ALWAYS frames cleanly!
-      let mx = 0, my = 0, mz = 0;
-      for (let i = 0; i < NUM_SPINE; i++) { mx += spine[i].x; my += spine[i].y; mz += spine[i].z; }
-      mx /= NUM_SPINE; my /= NUM_SPINE; mz /= NUM_SPINE;
-      let maxExtent = 0.01;
-      for (let i = 0; i < NUM_SPINE; i++) {
-        spine[i].x -= mx; spine[i].y -= my; spine[i].z -= mz;
-        const ext = Math.hypot(spine[i].x, spine[i].y, spine[i].z) + spine[i].rad;
-        if (ext > maxExtent) maxExtent = ext;
-      }
-      const normScale = 1.44 / maxExtent;
-      for (let i = 0; i < NUM_SPINE; i++) {
-        spine[i].x *= normScale;
-        spine[i].y *= normScale;
-        spine[i].z *= normScale;
-        spine[i].rad = clamp(spine[i].rad * normScale * 0.90, 0.24, 0.39);
-        spine[i].flat = clamp(spine[i].flat * 0.62, 0.08, 0.20);
-      }
-
-      return {
-        seed,
-        name,
-        archIdx,
-        spine,
-        fluteAmp: rand(0.014, 0.024), // Subtle buttery liquid undulations (never crumpled!)
-        fluteFreq: 3.0,
-        flutePhase: rand(0, Math.PI * 2),
-        lightRigAngle: rand(-0.38, 0.38)
-      };
-    }
-
-    // =========================================================================
-    // 3. DUAL-LAYER FLUID PHYSICS: 120HZ PLASTIC-ELASTIC SPINE + 2D WAVE GRID
-    // =========================================================================
-    class LiquidChromePhysics {
-      constructor() {
-        this.params = {
-          memory: 0.72,
-          viscosity: 0.44,
-          tension: 0.58,
-          ripple: 0.75,
-          chrome: 0.62,
-          lightDeg: 0
-        };
-
-        this.cam = {
-          yaw: 0,
-          pitch: 0,
-          dist: 5.55,
-          targetYaw: 0,
-          targetPitch: 0,
-          targetDist: 5.55,
-          pos: [0, 0, 5.55],
-          right: [1, 0, 0],
-          up: [0, 1, 0],
-          fwd: [0, 0, -1],
-          fovRad: (35 * Math.PI) / 180,
-          aspect: 1.77
-        };
-
-        this.time = 0;
-        this.flux = 0;
-        this.deformRatio = 0;
-        this.reformTimer = 0;
-        this.sculpture = null;
-
-        this.fluteAmp = 0.018;
-        this.fluteFreq = 3.0;
-        this.flutePhase = 0.0;
-        this.lightRigAngle = 0.0;
-
-        // Layer 1: 20 coupled 3D spine nodes with plastic-elastic liquid memory + Bishop frame
-        this.nodes = [];
-        for (let i = 0; i < NUM_SPINE; i++) {
-          this.nodes.push({
-            x: 0, y: 0, z: 0,
-            vx: 0, vy: 0, vz: 0,
-            bx: 0, by: 0, bz: 0,
-            px: 0, py: 0, pz: 0,
-            nx: 1, ny: 0, nz: 0, // Rotation-minimizing Parallel-Transport (Bishop) normal!
-            rad: 0.4, brad: 0.4,
-            flat: 0.16, bflat: 0.16,
-            twist: 0, btwist: 0,
-            restLenNext: 0.35
-          });
-        }
-
-        // Layer 2: Periodic 2D wave-equation heightfield on the curved torus skin!
-        const N = WAVE_U * WAVE_V;
-        this.waveH = new Float32Array(N);
-        this.wavePrev = new Float32Array(N);
-        this.waveNext = new Float32Array(N);
-        this.waveTexBytes = new Uint8Array(N * 4);
-
-        this.pointer = {
-          active: false,
-          down: false,
-          button: 0,
-          mode: 'touch',
-          ndcX: 0, ndcY: 0,
-          velNdcX: 0, velNdcY: 0,
-          hit: false,
-          hitNode: -1,
-          hitV: 0,
-          hitPos: [0, 0, 0],
-          grabIdx: -1,
-          grabDepth: 5.55
-        };
-      }
-
-      // Computes an exact twist-free closed-loop Parallel-Transport (Bishop) Frame around the spine.
-      // Eliminates 100% of 180-degree frame flips, pinched flanges, and candy-wrapper kinks!
-      computeBishopFrames() {
-        const N = NUM_SPINE;
-        const tx = new Float32Array(N), ty = new Float32Array(N), tz = new Float32Array(N);
-        const nx = new Float32Array(N), ny = new Float32Array(N), nz = new Float32Array(N);
-
-        // 1. Compute smooth unit tangents
-        for (let i = 0; i < N; i++) {
-          const prev = this.nodes[(i - 1 + N) % N];
-          const next = this.nodes[(i + 1) % N];
-          let dx = next.x - prev.x, dy = next.y - prev.y, dz = next.z - prev.z;
-          const len = Math.hypot(dx, dy, dz) || 1;
-          tx[i] = dx / len; ty[i] = dy / len; tz[i] = dz / len;
-        }
-
-        // 2. Seed initial frame vector perpendicular to T[0] (temporally coherent with previous frame!)
-        let sx = this.nodes[0].nx, sy = this.nodes[0].ny, sz = this.nodes[0].nz;
-        let dot0 = sx * tx[0] + sy * ty[0] + sz * tz[0];
-        sx -= tx[0] * dot0; sy -= ty[0] * dot0; sz -= tz[0] * dot0;
-        let slen = Math.hypot(sx, sy, sz);
-        if (slen < 1e-3) {
-          // Pick least-aligned world axis
-          if (Math.abs(tx[0]) < 0.8) { sx = 1; sy = 0; sz = 0; }
-          else { sx = 0; sy = 1; sz = 0; }
-          dot0 = sx * tx[0] + sy * ty[0] + sz * tz[0];
-          sx -= tx[0] * dot0; sy -= ty[0] * dot0; sz -= tz[0] * dot0;
-          slen = Math.hypot(sx, sy, sz) || 1;
-        }
-        nx[0] = sx / slen; ny[0] = sy / slen; nz[0] = sz / slen;
-
-        // 3. Parallel-transport frame around the closed loop via minimal Rodrigues rotation
-        const transport = (ax, ay, az, bx, by, bz, vx, vy, vz) => {
-          const cx = ay * bz - az * by;
-          const cy = az * bx - ax * bz;
-          const cz = ax * by - ay * bx;
-          const s = Math.hypot(cx, cy, cz);
-          const c = clamp(ax * bx + ay * by + az * bz, -1, 1);
-          if (s < 1e-5) {
-            // Re-orthogonalize cleanly
-            const d = vx * bx + vy * by + vz * bz;
-            let rx = vx - bx * d, ry = vy - by * d, rz = vz - bz * d;
-            const rl = Math.hypot(rx, ry, rz) || 1;
-            return [rx / rl, ry / rl, rz / rl];
-          }
-          const kx = cx / s, ky = cy / s, kz = cz / s;
-          // Rodrigues rotation of v around k by angle atan2(s, c)
-          const kdv = kx * vx + ky * vy + kz * vz;
-          const kxvX = ky * vz - kz * vy;
-          const kxvY = kz * vx - kx * vz;
-          const kxvZ = kx * vy - ky * vx;
-          let rx = vx * c + kxvX * s + kx * kdv * (1 - c);
-          let ry = vy * c + kxvY * s + ky * kdv * (1 - c);
-          let rz = vz * c + kxvZ * s + kz * kdv * (1 - c);
-          // Re-orthogonalize against b
-          const d = rx * bx + ry * by + rz * bz;
-          rx -= bx * d; ry -= by * d; rz -= bz * d;
-          const rl = Math.hypot(rx, ry, rz) || 1;
-          return [rx / rl, ry / rl, rz / rl];
-        };
-
-        for (let i = 0; i < N - 1; i++) {
-          const [rx, ry, rz] = transport(tx[i], ty[i], tz[i], tx[i + 1], ty[i + 1], tz[i + 1], nx[i], ny[i], nz[i]);
-          nx[i + 1] = rx; ny[i + 1] = ry; nz[i + 1] = rz;
-        }
-
-        // 4. Close the loop seamlessly: measure holonomy angle between transported N[N-1]->0 and N[0]
-        const [endX, endY, endZ] = transport(tx[N - 1], ty[N - 1], tz[N - 1], tx[0], ty[0], tz[0], nx[N - 1], ny[N - 1], nz[N - 1]);
-        const bx0 = ty[0] * nz[0] - tz[0] * ny[0];
-        const by0 = tz[0] * nx[0] - tx[0] * nz[0];
-        const bz0 = tx[0] * ny[0] - ty[0] * nx[0];
-        const cosHol = clamp(endX * nx[0] + endY * ny[0] + endZ * nz[0], -1, 1);
-        const sinHol = endX * bx0 + endY * by0 + endZ * bz0;
-        const holonomy = Math.atan2(sinHol, cosHol);
-
-        // Distribute -holonomy linearly around the loop so u=0 and u=1 match with 0.0000° seam!
-        for (let i = 0; i < N; i++) {
-          const corr = -holonomy * (i / N);
-          const cc = Math.cos(corr), ss = Math.sin(corr);
-          const bxi = ty[i] * nz[i] - tz[i] * ny[i];
-          const byi = tz[i] * nx[i] - tx[i] * nz[i];
-          const bzi = tx[i] * ny[i] - ty[i] * nx[i];
-          this.nodes[i].nx = nx[i] * cc + bxi * ss;
-          this.nodes[i].ny = ny[i] * cc + byi * ss;
-          this.nodes[i].nz = nz[i] * cc + bzi * ss;
-        }
-      }
-
-      loadSculpture(sc, isInitial = false) {
-        this.sculpture = sc;
-        this.reformTimer = isInitial ? 0.55 : 0.95;
-
-        if (isInitial) {
-          this.fluteAmp = sc.fluteAmp;
-          this.fluteFreq = sc.fluteFreq;
-          this.flutePhase = sc.flutePhase;
-          this.lightRigAngle = sc.lightRigAngle;
-        }
-
-        for (let i = 0; i < NUM_SPINE; i++) {
-          const t = sc.spine[i];
-          const n = this.nodes[i];
-          n.bx = t.x; n.by = t.y; n.bz = t.z;
-          n.brad = t.rad; n.bflat = t.flat; n.btwist = t.twist;
-          n.px = 0; n.py = 0; n.pz = 0;
-
-          if (isInitial) {
-            const ang = (i / NUM_SPINE) * Math.PI * 2;
-            n.x = t.x * 1.16 + Math.cos(ang + 1.0) * 0.14;
-            n.y = t.y * 1.16 + Math.sin(ang + 1.0) * 0.14;
-            n.z = t.z * 1.16;
-            n.vx = -Math.sin(ang) * 1.4;
-            n.vy = Math.cos(ang) * 1.4;
-            n.vz = 0;
-            n.rad = t.rad; n.flat = t.flat; n.twist = t.twist;
-          } else {
-            const ang = Math.atan2(n.y, n.x) + Math.PI * 0.5;
-            n.vx += Math.cos(ang) * 2.2 + (t.x - n.x) * 1.5;
-            n.vy += Math.sin(ang) * 2.2 + (t.y - n.y) * 1.5;
-            n.vz += (t.z - n.z) * 1.5;
-          }
-        }
-
-        for (let i = 0; i < NUM_SPINE; i++) {
-          const a = sc.spine[i];
-          const b = sc.spine[(i + 1) % NUM_SPINE];
-          this.nodes[i].restLenNext = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-        }
-
-        this.computeBishopFrames();
-
-        // Inject a graceful concentric fluid ripple on reform
-        this.injectWaveImpulse(0.25, 0.25, 0.08);
-        this.injectWaveImpulse(0.75, 0.65, -0.08);
-      }
-
-      resetPlasticMemory() {
-        for (let i = 0; i < NUM_SPINE; i++) {
-          this.nodes[i].px = 0;
-          this.nodes[i].py = 0;
-          this.nodes[i].pz = 0;
-        }
-      }
-
-      injectWaveImpulse(uNorm, vNorm, strength) {
-        if (this.params.ripple <= 0.01) return;
-        const amp = clamp(strength * this.params.ripple, -0.22, 0.22);
-        const cu = ((uNorm % 1) + 1) % 1 * WAVE_U;
-        const cv = ((vNorm % 1) + 1) % 1 * WAVE_V;
-
-        for (let j = 0; j < WAVE_V; j++) {
-          let dv = Math.abs(j - cv);
-          if (dv > WAVE_V * 0.5) dv = WAVE_V - dv;
-          if (dv > 3.2) continue;
-          for (let i = 0; i < WAVE_U; i++) {
-            let du = Math.abs(i - cu);
-            if (du > WAVE_U * 0.5) du = WAVE_U - du;
-            if (du > 3.8) continue;
-            const d2 = (du * du) / 4.2 + (dv * dv) / 2.8;
-            const w = Math.exp(-d2);
-            const idx = j * WAVE_U + i;
-            this.waveH[idx] = clamp(this.waveH[idx] + amp * w, -0.28, 0.28);
-          }
-        }
-      }
-
-      updateCamera(dt, aspect) {
-        const smooth = 1.0 - Math.exp(-10.0 * dt);
-        this.cam.yaw = lerp(this.cam.yaw, this.cam.targetYaw, smooth);
-        this.cam.pitch = lerp(this.cam.pitch, this.cam.targetPitch, smooth);
-        this.cam.dist = lerp(this.cam.dist, this.cam.targetDist, smooth);
-
-        const cp = Math.cos(this.cam.pitch), sp = Math.sin(this.cam.pitch);
-        const cy = Math.cos(this.cam.yaw), sy = Math.sin(this.cam.yaw);
-
-        const px = this.cam.dist * cp * sy;
-        const py = this.cam.dist * sp;
-        const pz = this.cam.dist * cp * cy;
-        this.cam.pos = [px, py, pz];
-
-        const invD = 1.0 / Math.max(this.cam.dist, 1e-4);
-        const fx = -px * invD, fy = -py * invD, fz = -pz * invD;
-        this.cam.fwd = [fx, fy, fz];
-
-        let rx = -fz, ry = 0, rz = fx;
-        const rLen = Math.hypot(rx, ry, rz) || 1;
-        rx /= rLen; rz /= rLen;
-        this.cam.right = [rx, ry, rz];
-
-        this.cam.up = [
-          ry * fz - rz * fy,
-          rz * fx - rx * fz,
-          rx * fy - ry * fx
-        ];
-        this.cam.aspect = aspect;
-      }
-
-      getRayFromNDC(ndcX, ndcY) {
-        const c = this.cam;
-        const fovTan = Math.tan(c.fovRad * 0.5);
-        const sx = ndcX * c.aspect * fovTan;
-        const sy = ndcY * fovTan;
-        let dx = c.fwd[0] + c.right[0] * sx + c.up[0] * sy;
-        let dy = c.fwd[1] + c.right[1] * sx + c.up[1] * sy;
-        let dz = c.fwd[2] + c.right[2] * sx + c.up[2] * sy;
-        const len = Math.hypot(dx, dy, dz) || 1;
-        return {
-          ox: c.pos[0], oy: c.pos[1], oz: c.pos[2],
-          dx: dx / len, dy: dy / len, dz: dz / len
-        };
-      }
-
-      // Ultra-fast exact ray-capsule-ring hit test against the 20 spine spheres/segments (< 0.02ms!)
-      hitTestPointer(ndcX, ndcY) {
-        const ray = this.getRayFromNDC(ndcX, ndcY);
-        let bestT = 1e9;
-        let bestIdx = -1;
-        let bestHitPos = null;
-        let bestV = 0;
-
-        for (let i = 0; i < NUM_SPINE; i++) {
-          const n = this.nodes[i];
-          const ocx = ray.ox - n.x, ocy = ray.oy - n.y, ocz = ray.oz - n.z;
-          const b = ocx * ray.dx + ocy * ray.dy + ocz * ray.dz;
-          const rad = n.rad * 1.15;
-          const c = (ocx * ocx + ocy * ocy + ocz * ocz) - rad * rad;
-          const h = b * b - c;
-          if (h >= 0) {
-            const t = -b - Math.sqrt(h);
-            if (t > 0.1 && t < bestT) {
-              bestT = t;
-              bestIdx = i;
-              const hx = ray.ox + ray.dx * t;
-              const hy = ray.oy + ray.dy * t;
-              const hz = ray.oz + ray.dz * t;
-              bestHitPos = [hx, hy, hz];
-              bestV = (Math.atan2(hz - n.z, Math.hypot(hx - n.x, hy - n.y)) / (Math.PI * 2) + 1) % 1;
-            }
-          }
-        }
-
-        if (bestIdx >= 0) {
-          return { hit: true, idx: bestIdx, t: bestT, pos: bestHitPos, vNorm: bestV, ray };
-        }
-        return { hit: false, idx: -1, t: this.cam.dist, pos: [0, 0, 0], vNorm: 0, ray };
-      }
-
-      step(dt) {
-        this.time += dt;
-        if (this.reformTimer > 0) this.reformTimer = Math.max(0, this.reformTimer - dt);
-
-        if (this.sculpture) {
-          const mk = 1.0 - Math.exp(-5.0 * dt);
-          this.fluteAmp = lerp(this.fluteAmp, this.sculpture.fluteAmp, mk);
-          this.flutePhase = lerp(this.flutePhase, this.sculpture.flutePhase, mk);
-          this.lightRigAngle = lerp(this.lightRigAngle, this.sculpture.lightRigAngle, mk);
-        }
-
-        const ptr = this.pointer;
-        let hitInfo = null;
-        if (ptr.active && ptr.mode !== 'orbit' && ptr.button !== 2) {
-          hitInfo = this.hitTestPointer(ptr.ndcX, ptr.ndcY);
-          ptr.hit = hitInfo.hit;
-          ptr.hitNode = hitInfo.idx;
-          ptr.hitV = hitInfo.vNorm;
-          if (hitInfo.hit) ptr.hitPos = hitInfo.pos;
-
-          const speed = Math.hypot(ptr.velNdcX, ptr.velNdcY);
-          if (hitInfo.hit && (speed > 0.0025 || ptr.down)) {
-            const uNorm = hitInfo.idx / NUM_SPINE;
-            const imp = clamp(speed * 1.8 + (ptr.down ? 0.06 : 0.025), 0.02, 0.14);
-            this.injectWaveImpulse(uNorm, hitInfo.vNorm, -imp);
-          }
-        } else {
-          ptr.hit = false;
-        }
-
-        let dragWorld = null;
-        if (ptr.down && ptr.button === 0 && ptr.mode !== 'orbit') {
-          const ray = this.getRayFromNDC(ptr.ndcX, ptr.ndcY);
-          dragWorld = [
-            ray.ox + ray.dx * ptr.grabDepth,
-            ray.oy + ray.dy * ptr.grabDepth,
-            ray.oz + ray.dz * ptr.grabDepth
-          ];
-        }
-
-        const fovTan = Math.tan(this.cam.fovRad * 0.5);
-        const sweepScale = this.cam.dist * fovTan * 2.1;
-        const sweepVx = (this.cam.right[0] * ptr.velNdcX * this.cam.aspect + this.cam.up[0] * ptr.velNdcY) * sweepScale;
-        const sweepVy = (this.cam.right[1] * ptr.velNdcX * this.cam.aspect + this.cam.up[1] * ptr.velNdcY) * sweepScale;
-        const sweepVz = (this.cam.right[2] * ptr.velNdcX * this.cam.aspect + this.cam.up[2] * ptr.velNdcY) * sweepScale;
-        const sweepSpeed = Math.hypot(sweepVx, sweepVy, sweepVz);
-
-        // --- LAYER 1: 120HZ COUPLED SPINE PHYSICS + PLASTIC-ELASTIC LIQUID MEMORY ---
-        const subDt = 1 / 120;
-        const steps = Math.min(4, Math.max(1, Math.round(dt / subDt)));
-        const h = dt / steps;
-
-        const dampingRate = lerp(2.0, 8.2, this.params.viscosity);
-        const shapeStiff = lerp(11.0, 22.0, 1.0 - this.params.memory * 0.45);
-        const neighborStiff = lerp(20.0, 52.0, this.params.tension);
-        const waveCouple = lerp(4.0, 13.0, this.params.tension);
-        const plasticity = this.params.memory;
-
-        const fx = new Float32Array(NUM_SPINE);
-        const fy = new Float32Array(NUM_SPINE);
-        const fz = new Float32Array(NUM_SPINE);
-
-        for (let s = 0; s < steps; s++) {
-          const t = this.time;
-          fx.fill(0); fy.fill(0); fz.fill(0);
-
-          for (let i = 0; i < NUM_SPINE; i++) {
-            const n = this.nodes[i];
-            const prev = this.nodes[(i - 1 + NUM_SPINE) % NUM_SPINE];
-            const next = this.nodes[(i + 1) % NUM_SPINE];
-
-            // Gentle living liquid breathing
-            const bx = n.bx + n.px + 0.022 * Math.sin(t * 0.72 + i * 0.62);
-            const by = n.by + n.py + 0.022 * Math.cos(t * 0.64 + i * 0.78);
-            const bz = n.bz + n.pz + 0.026 * Math.sin(t * 0.56 + i * 1.05);
-
-            fx[i] += (bx - n.x) * shapeStiff;
-            fy[i] += (by - n.y) * shapeStiff;
-            fz[i] += (bz - n.z) * shapeStiff;
-
-            // Neighbor distance tension
-            const dx = next.x - n.x, dy = next.y - n.y, dz = next.z - n.z;
-            const dist = Math.hypot(dx, dy, dz) || 1e-4;
-            const springF = neighborStiff * (dist - n.restLenNext) / dist;
-            fx[i] += dx * springF; fy[i] += dy * springF; fz[i] += dz * springF;
-            fx[(i + 1) % NUM_SPINE] -= dx * springF;
-            fy[(i + 1) % NUM_SPINE] -= dy * springF;
-            fz[(i + 1) % NUM_SPINE] -= dz * springF;
-
-            // Viscous traveling momentum wave coupling
-            fx[i] += ((prev.vx + next.vx) * 0.5 - n.vx) * waveCouple;
-            fy[i] += ((prev.vy + next.vy) * 0.5 - n.vy) * waveCouple;
-            fz[i] += ((prev.vz + next.vz) * 0.5 - n.vz) * waveCouple;
-
-            // Curvature smoothness so the liquid ring never kinks sharply
-            const midX = (prev.x + next.x) * 0.5;
-            const midY = (prev.y + next.y) * 0.5;
-            const midZ = (prev.z + next.z) * 0.5;
-            const restMidX = (prev.bx + prev.px + next.bx + next.px) * 0.5;
-            const restMidY = (prev.by + prev.py + next.by + next.py) * 0.5;
-            const restMidZ = (prev.bz + prev.pz + next.bz + next.pz) * 0.5;
-            const bendK = 8.5 * this.params.tension;
-            fx[i] += ((midX - n.x) - (restMidX - (n.bx + n.px))) * bendK;
-            fy[i] += ((midY - n.y) - (restMidY - (n.by + n.py))) * bendK;
-            fz[i] += ((midZ - n.z) - (restMidZ - (n.bz + n.pz))) * bendK;
-          }
-
-          // Non-adjacent repulsion so ring keeps clean sculptural voids
-          for (let i = 0; i < NUM_SPINE; i++) {
-            const a = this.nodes[i];
-            for (let j = i + 3; j < NUM_SPINE; j++) {
-              if (i === 0 && j >= NUM_SPINE - 2) continue;
-              const b = this.nodes[j];
-              const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
-              const d2 = dx * dx + dy * dy + dz * dz;
-              const minD = (a.rad + b.rad) * 0.92;
-              if (d2 < minD * minD && d2 > 1e-5) {
-                const dist = Math.sqrt(d2);
-                const push = (minD - dist) * 24.0 / dist;
-                fx[i] -= dx * push; fy[i] -= dy * push; fz[i] -= dz * push;
-                fx[j] += dx * push; fy[j] += dy * push; fz[j] += dz * push;
-              }
-            }
-          }
-
-          // Pointer hydrodynamic forces
-          if (ptr.active && ptr.mode !== 'orbit' && ptr.button !== 2) {
-            if (ptr.down && dragWorld) {
-              const isPull = ptr.mode === 'pull';
-              const influenceR = isPull ? 1.35 : 1.15;
-              for (let i = 0; i < NUM_SPINE; i++) {
-                const n = this.nodes[i];
-                let w = 0;
-                if (ptr.grabIdx >= 0) {
-                  const ringD = Math.min(Math.abs(i - ptr.grabIdx), NUM_SPINE - Math.abs(i - ptr.grabIdx));
-                  const dWorld = Math.hypot(n.x - dragWorld[0], n.y - dragWorld[1], n.z - dragWorld[2]);
-                  w = Math.max(Math.exp(-ringD * ringD * (isPull ? 0.14 : 0.22)), Math.exp(-dWorld * dWorld / (influenceR * influenceR)) * 0.65);
-                } else {
-                  const dWorld = Math.hypot(n.x - dragWorld[0], n.y - dragWorld[1], n.z - dragWorld[2]);
-                  w = Math.exp(-dWorld * dWorld / (influenceR * influenceR));
-                }
-                if (w > 0.03) {
-                  const pullK = isPull ? 68.0 : 56.0;
-                  fx[i] += (dragWorld[0] - n.x) * pullK * w;
-                  fy[i] += (dragWorld[1] - n.y) * pullK * w;
-                  fz[i] += (dragWorld[2] - n.z) * pullK * w;
-                }
-              }
-            } else if (hitInfo && hitInfo.hit) {
-              const hx = hitInfo.pos[0], hy = hitInfo.pos[1], hz = hitInfo.pos[2];
-              const brushR = 1.05;
-              const boost = 1.0 + clamp(sweepSpeed * 3.5, 0, 3.5);
-              for (let i = 0; i < NUM_SPINE; i++) {
-                const n = this.nodes[i];
-                const dx = n.x - hx, dy = n.y - hy, dz = n.z - hz;
-                const dist = Math.hypot(dx, dy, dz);
-                if (dist < brushR) {
-                  const falloff = Math.pow(1.0 - dist / brushR, 1.7);
-                  const invD = 1.0 / Math.max(dist, 0.1);
-                  fx[i] += (dx * invD * 13.0 * boost + sweepVx * 15.0) * falloff;
-                  fy[i] += (dy * invD * 13.0 * boost + sweepVy * 15.0) * falloff;
-                  fz[i] += (dz * invD * 13.0 * boost + sweepVz * 15.0 - this.cam.fwd[2] * 14.0 * boost) * falloff;
-                }
-              }
-            }
-          }
-
-          // Integrate + Plastic-Elastic Liquid Memory
-          const damp = Math.exp(-dampingRate * h);
-          for (let i = 0; i < NUM_SPINE; i++) {
-            const n = this.nodes[i];
-            n.vx = (n.vx + fx[i] * h) * damp;
-            n.vy = (n.vy + fy[i] * h) * damp;
-            n.vz = (n.vz + fz[i] * h) * damp;
-
-            const vMag = Math.hypot(n.vx, n.vy, n.vz);
-            if (vMag > 13.0) {
-              const sc = 13.0 / vMag;
-              n.vx *= sc; n.vy *= sc; n.vz *= sc;
-            }
-            n.x += n.vx * h;
-            n.y += n.vy * h;
-            n.z += n.vz * h;
-
-            if (plasticity > 0.005 && this.reformTimer <= 0.05) {
-              const dx = n.x - (n.bx + n.px);
-              const dy = n.y - (n.by + n.py);
-              const dz = n.z - (n.bz + n.pz);
-              const disp = Math.hypot(dx, dy, dz);
-              const yieldThresh = lerp(0.18, 0.025, plasticity);
-              if (disp > yieldThresh) {
-                const excess = (disp - yieldThresh) / disp;
-                const rate = plasticity * (ptr.down ? 4.8 : 2.0) * h;
-                n.px += dx * excess * rate;
-                n.py += dy * excess * rate;
-                n.pz += dz * excess * rate;
-                const pMag = Math.hypot(n.px, n.py, n.pz);
-                if (pMag > 0.85) {
-                  const sc = 0.85 / pMag;
-                  n.px *= sc; n.py *= sc; n.pz *= sc;
-                }
-              }
-            } else if (plasticity <= 0.005) {
-              const decay = Math.exp(-4.5 * h);
-              n.px *= decay; n.py *= decay; n.pz *= decay;
-            }
-          }
-
-          // Smooth plastic offsets across neighbors & softly recenter
-          if (plasticity > 0.005) {
-            let cmx = 0, cmy = 0, cmz = 0;
-            const tpx = new Float32Array(NUM_SPINE);
-            const tpy = new Float32Array(NUM_SPINE);
-            const tpz = new Float32Array(NUM_SPINE);
-            const sk = 0.42 * h;
-            for (let i = 0; i < NUM_SPINE; i++) {
-              const n = this.nodes[i];
-              const a = this.nodes[(i - 1 + NUM_SPINE) % NUM_SPINE];
-              const b = this.nodes[(i + 1) % NUM_SPINE];
-              tpx[i] = n.px + ((a.px + b.px) * 0.5 - n.px) * sk;
-              tpy[i] = n.py + ((a.py + b.py) * 0.5 - n.py) * sk;
-              tpz[i] = n.pz + ((a.pz + b.pz) * 0.5 - n.pz) * sk;
-              cmx += tpx[i]; cmy += tpy[i]; cmz += tpz[i];
-            }
-            cmx /= NUM_SPINE; cmy /= NUM_SPINE; cmz /= NUM_SPINE;
-            for (let i = 0; i < NUM_SPINE; i++) {
-              this.nodes[i].px = tpx[i] - cmx * 0.35 * h;
-              this.nodes[i].py = tpy[i] - cmy * 0.35 * h;
-              this.nodes[i].pz = tpz[i] - cmz * 0.35 * h;
-            }
-          }
-        }
-
-        // --- LAYER 2: REAL 2D LIQUID-SURFACE WAVE EQUATION ON TORUS SKIN ---
-        const c2 = lerp(0.14, 0.23, this.params.tension);
-        const wDamp = lerp(0.965, 0.915, this.params.viscosity);
-        const wSteps = 2;
-        for (let ws = 0; ws < wSteps; ws++) {
-          for (let j = 0; j < WAVE_V; j++) {
-            const jm = ((j - 1 + WAVE_V) % WAVE_V) * WAVE_U;
-            const jc = j * WAVE_U;
-            const jp = ((j + 1) % WAVE_V) * WAVE_U;
-            for (let i = 0; i < WAVE_U; i++) {
-              const im = (i - 1 + WAVE_U) % WAVE_U;
-              const ip = (i + 1) % WAVE_U;
-              const idx = jc + i;
-              const lap =
-                this.waveH[jc + im] + this.waveH[jc + ip] +
-                this.waveH[jm + i] + this.waveH[jp + i] -
-                4.0 * this.waveH[idx];
-              const hNext = (2.0 * this.waveH[idx] - this.wavePrev[idx]) * wDamp + c2 * lap;
-              this.waveNext[idx] = clamp(hNext, -0.32, 0.32);
-            }
-          }
-          // Cycle buffers
-          const tmp = this.wavePrev;
-          this.wavePrev = this.waveH;
-          this.waveH = this.waveNext;
-          this.waveNext = tmp;
-        }
-
-        // Pack heightfield into RGBA8 bytes (0..255 centered at 128)
-        for (let k = 0; k < WAVE_U * WAVE_V; k++) {
-          const v = clamp(Math.round((this.waveH[k] * 2.4 + 0.5) * 255), 0, 255);
-          const o = k * 4;
-          this.waveTexBytes[o] = v;
-          this.waveTexBytes[o + 1] = v;
-          this.waveTexBytes[o + 2] = v;
-          this.waveTexBytes[o + 3] = 255;
-        }
-
-        // Update incompressible radii (Poisson effect) & telemetry
-        let totalSpeed = 0, totalDeform = 0;
-        const radSmooth = 1.0 - Math.exp(-12.0 * dt);
-        for (let i = 0; i < NUM_SPINE; i++) {
-          const n = this.nodes[i];
-          const prev = this.nodes[(i - 1 + NUM_SPINE) % NUM_SPINE];
-          const next = this.nodes[(i + 1) % NUM_SPINE];
-          const dPrev = Math.hypot(n.x - prev.x, n.y - prev.y, n.z - prev.z);
-          const dNext = Math.hypot(next.x - n.x, next.y - n.y, next.z - n.z);
-          const restAvg = (prev.restLenNext + n.restLenNext) * 0.5;
-          const stretch = clamp((dPrev + dNext) / Math.max(2 * restAvg, 0.1), 0.68, 1.50);
-
-          const targetR = clamp(n.brad / Math.sqrt(stretch), 0.20, 0.58);
-          n.rad = lerp(n.rad, targetR, radSmooth);
-          n.flat = lerp(n.flat, n.bflat, radSmooth);
-          n.twist = lerp(n.twist, n.btwist, radSmooth);
-
-          totalSpeed += Math.hypot(n.vx, n.vy, n.vz);
-          totalDeform += Math.hypot(n.px, n.py, n.pz);
-        }
-
-        this.computeBishopFrames();
-
-        this.flux = lerp(this.flux, totalSpeed / NUM_SPINE, 0.16);
-        this.deformRatio = clamp((totalDeform / NUM_SPINE) / 0.30, 0, 1);
-        ptr.velNdcX *= 0.62;
-        ptr.velNdcY *= 0.62;
-      }
-    }
-
-    // =========================================================================
-    // 4. WEBGL2 SHADERS:
-    //    (A) PROCEDURAL 512x512x6 LUXURY MONOCHROME STUDIO SOFTBOX CUBEMAP BAKER
-    //    (B) 20,480-TRIANGLE GPU-DISPLACED CHROME MANIFOLD + BISHOP FRAME + 4x MSAA
-    // =========================================================================
-    const VS_QUAD = `#version 300 es
-    precision highp float;
-    out vec2 vUv;
-    void main() {
-      vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-      vUv = p;
-      gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-    }`;
-
-    // Pre-bakes a lush, uncluttered Cinema4D / Octane monochrome studio softbox HDRI:
-    // Broad creamy softboxes with velvety silver-to-obsidian gradients, clean dark negative-fill flags,
-    // ZERO yellow, ZERO busy crisscrossing grid lines — directly matching IMG_0142.jpeg!
-    const FS_BAKE_STUDIO_CUBE = `#version 300 es
-    precision highp float;
-    in vec2 vUv;
-    out vec4 fragColor;
-    uniform int uFace;
-
-    vec3 cubeDir(int face, vec2 uv) {
-      vec2 st = uv * 2.0 - 1.0;
-      if (face == 0) return normalize(vec3( 1.0, -st.y, -st.x));
-      if (face == 1) return normalize(vec3(-1.0, -st.y,  st.x));
-      if (face == 2) return normalize(vec3( st.x,  1.0,  st.y));
-      if (face == 3) return normalize(vec3( st.x, -1.0, -st.y));
-      if (face == 4) return normalize(vec3( st.x, -st.y,  1.0));
-      return                normalize(vec3(-st.x, -st.y, -1.0));
-    }
-
-    // Pole-free superelliptical rounded studio softbox (ZERO sharp 90-degree box corners!)
-    float softbox(vec3 d, vec3 c, vec3 u, vec3 v, float wu, float wv, float feather) {
-      float facing = dot(d, c);
-      if (facing <= 0.04) return 0.0;
-      vec2 q = vec2(dot(d, u), dot(d, v)) / (0.34 + facing * 0.66);
-      float cornerR = min(wu, wv) * 0.72;
-      vec2 b = max(vec2(wu, wv) - cornerR, vec2(0.01));
-      vec2 p = abs(q) - b;
-      float dist = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0) - cornerR;
-      float mask = smoothstep(feather, -feather, dist);
-      vec2 nq = q / (vec2(wu, wv) + 0.12);
-      float grad = pow(clamp(1.0 - 0.36 * dot(nq, nq), 0.28, 1.0), 1.2);
-      return mask * grad * smoothstep(0.04, 0.24, facing);
-    }
-
-    void main() {
-      vec3 d = cubeDir(uFace, vUv);
-
-      // Deep pitch-black negative-fill studio tent (~70% pure obsidian for crisp chrome contrast)
-      vec3 col = vec3(0.002, 0.0022, 0.0028);
-
-      // Subtle dark-gunmetal horizon sweep so shadowed curves keep rich 3D volume
-      float cyc = exp(-pow((d.y + 0.08) * 3.4, 2.0));
-      col += vec3(0.042, 0.045, 0.052) * cyc * (0.35 + 0.65 * smoothstep(-0.5, 0.85, d.z));
-
-      // Delicate curved horizon rim ribbon for sleek liquid contour lines
-      float rimBand = exp(-pow((d.y + 0.36) * 28.0, 2.0)) * smoothstep(-0.15, 0.65, d.z);
-      col += vec3(0.92, 0.94, 0.98) * rimBand * 0.95;
-
-      // 1. HERO OVERHEAD STUDIO SOFTBOX — giant creamy curved white crest!
-      vec3 cTop = normalize(vec3(-0.14, 0.85, 0.51));
-      vec3 uTop = normalize(cross(vec3(0.0, 0.0, 1.0), cTop));
-      vec3 vTop = cross(cTop, uTop);
-      float bTop = softbox(d, cTop, uTop, vTop, 0.68, 0.30, 0.085);
-      col += vec3(0.99, 0.995, 1.00) * bTop * 2.45;
-
-      // 2. LOWER-FRONT SWEEPING CRESCENT SOFTBOX (bold curved white reflection on lower belly)
-      vec3 cLow = normalize(vec3(-0.22, -0.58, 0.78));
-      vec3 uLow = normalize(vec3(0.93, -0.20, 0.30));
-      vec3 vLow = normalize(cross(cLow, uLow));
-      uLow = cross(vLow, cLow);
-      float bLow = softbox(d, cLow, uLow, vLow, 0.60, 0.21, 0.065);
-      // Soft dark studio negative-fill ellipse inside lower curve (like IMG_0142.jpeg)
-      float flag = 1.0 - 0.88 * smoothstep(0.15, 0.05, length(vec2(dot(d, uLow) + 0.14, (dot(d, vLow) + 0.02) * 1.7)));
-      col += vec3(0.98, 0.99, 1.00) * bLow * flag * 2.15;
-
-      // 3. RIGHT-SIDE CRISP PLATINUM-SILVER RIM SOFTBOX
-      vec3 cRight = normalize(vec3(0.90, 0.14, 0.41));
-      vec3 vRight = normalize(vec3(-0.12, 0.98, -0.08));
-      vec3 uRight = normalize(cross(vRight, cRight));
-      vRight = cross(cRight, uRight);
-      float bRight = softbox(d, cRight, uRight, vRight, 0.13, 0.54, 0.048);
-      col += vec3(0.93, 0.96, 1.00) * bRight * 2.10;
-
-      // 4. LEFT-SIDE CRISP SILVER EDGE KICKER (100% monochrome, ZERO yellow!)
-      vec3 cLeft = normalize(vec3(-0.89, 0.12, 0.44));
-      vec3 vLeft = normalize(vec3(0.10, 0.99, -0.06));
-      vec3 uLeft = normalize(cross(vLeft, cLeft));
-      vLeft = cross(cLeft, uLeft);
-      float bLeft = softbox(d, cLeft, uLeft, vLeft, 0.13, 0.48, 0.052);
-      col += vec3(0.96, 0.98, 1.00) * bLeft * 1.65;
-
-      // 5. BACK-TOP CAVITY SOFTBOX (smooth liquid highlights inside central hollow)
-      vec3 cBack = normalize(vec3(0.16, 0.58, -0.80));
-      vec3 uBack = normalize(cross(vec3(0.0, 1.0, 0.0), cBack));
-      vec3 vBack = cross(cBack, uBack);
-      float bBack = softbox(d, cBack, uBack, vBack, 0.54, 0.20, 0.075);
-      col += vec3(0.96, 0.98, 1.00) * bBack * 1.80;
-
-      // 6. VELVETY SILVER-GRAY GRADIENT CARDS (creamy white -> silver -> obsidian transitions)
-      vec3 cFill1 = normalize(vec3(0.42, 0.42, 0.80));
-      vec3 uF1 = normalize(cross(vec3(0.0, 1.0, 0.0), cFill1));
-      vec3 vF1 = cross(cFill1, uF1);
-      col += vec3(0.28, 0.30, 0.34) * softbox(d, cFill1, uF1, vF1, 0.56, 0.36, 0.32) * 0.45;
-
-      vec3 cFill2 = normalize(vec3(-0.58, -0.22, 0.78));
-      vec3 uF2 = normalize(cross(vec3(0.0, 1.0, 0.0), cFill2));
-      vec3 vF2 = cross(cFill2, uF2);
-      col += vec3(0.22, 0.24, 0.27) * softbox(d, cFill2, uF2, vF2, 0.50, 0.32, 0.28) * 0.38;
-
-      vec3 enc = col / (1.0 + col * 0.35);
-      fragColor = vec4(clamp(enc, 0.0, 1.0), 1.0);
-    }`;
-
-    // GPU Vertex Shader: C2 Periodic Cubic B-Spline Spine + Exact Closed-Loop Bishop Frame
-    // + Curvature-Adaptive Anti-Pinch Softening (ZERO focal cusps, ZERO creases, ZERO seams!)
-    const VS_CHROME_MESH = `#version 300 es
-    precision highp float;
-
-    #define NUM_SPINE 20
-    #define TWO_PI 6.28318530718
-
-    layout(location = 0) in vec2 aUV;
-
-    uniform mat4 uViewProj;
-    uniform vec4 uSpinePos[NUM_SPINE];  // xyz = pos, w = rad
-    uniform vec4 uSpineMeta[NUM_SPINE]; // xyz = Bishop parallel-transport normal, w = flatAmt
-    uniform sampler2D uWaveTex;
-    uniform float uTime;
-    uniform float uFluteAmp;
-    uniform float uFluteFreq;
-    uniform float uFlutePhase;
-    uniform float uRippleAmp;
-
-    out vec3 vWorldPos;
-    out vec3 vNormal;
-    out float vInnerMask;
-    out float vCurvCrevice;
-
-    void sampleSpine(float u, out vec3 pos, out float rad, out vec3 frameN, out float flatAmt) {
-      float f = fract(u) * float(NUM_SPINE);
-      int i1 = int(floor(f));
-      float t = f - float(i1);
-
-      int i0 = (i1 - 1 + NUM_SPINE) % NUM_SPINE;
-      int i2 = (i1 + 1) % NUM_SPINE;
-      int i3 = (i1 + 2) % NUM_SPINE;
-
-      float t2 = t * t;
-      float t3 = t2 * t;
-      float b0 = (1.0 - 3.0 * t + 3.0 * t2 - t3) * (1.0 / 6.0);
-      float b1 = (4.0 - 6.0 * t2 + 3.0 * t3) * (1.0 / 6.0);
-      float b2 = (1.0 + 3.0 * t + 3.0 * t2 - 3.0 * t3) * (1.0 / 6.0);
-      float b3 = t3 * (1.0 / 6.0);
-
-      vec4 p = uSpinePos[i0] * b0 + uSpinePos[i1] * b1 + uSpinePos[i2] * b2 + uSpinePos[i3] * b3;
-      pos = p.xyz;
-      rad = p.w;
-
-      vec4 m = uSpineMeta[i0] * b0 + uSpineMeta[i1] * b1 + uSpineMeta[i2] * b2 + uSpineMeta[i3] * b3;
-      frameN = m.xyz;
-      flatAmt = m.w;
-    }
-
-    vec3 evalSurface(float u, float v, out float innerMask, out float foldVal) {
-      vec3 cPos, frameHint; float rad, flatAmt;
-      sampleSpine(u, cPos, rad, frameHint, flatAmt);
-
-      float hU = 0.012;
-      vec3 cNext, cPrev, hN, hP; float rN, fN;
-      sampleSpine(u + hU, cNext, rN, hN, fN);
-      sampleSpine(u - hU, cPrev, rN, hP, fN);
-
-      vec3 T = normalize(cNext - cPrev);
-      // Discrete spine curvature vector pointing toward the center of curvature of tight bends
-      float ds = max(length(cNext - cPrev) * 0.5, 1e-4);
-      vec3 curvVec = (cNext + cPrev - 2.0 * cPos) / (ds * ds);
-
-      // Twist-free orthogonal Bishop frame
-      vec3 N = normalize(frameHint - T * dot(frameHint, T));
-      vec3 B = normalize(cross(T, N));
-
-      float angV = v * TWO_PI;
-      float cv = cos(angV);
-      float sv = sin(angV);
-
-      // Seamless periodic sculpted cross-section
-      float angU = u * TWO_PI;
-      float ct = cos(angU + uFlutePhase), st = sin(angU + uFlutePhase);
-      vec2 ell = vec2(cv * (1.0 + flatAmt * 0.45), sv * (1.0 - flatAmt * 0.24));
-      vec2 rotEll = vec2(ct * ell.x - st * ell.y, st * ell.x + ct * ell.y);
-
-      float flute = sin(angV * uFluteFreq + angU * 2.0 + uFlutePhase) * 0.65
-                  + cos(angV * 2.0 - angU * 3.0 + uTime * 0.32) * 0.35;
-      float dispFlute = flute * uFluteAmp;
-
-      float organic = sin(angU * 3.0 + angV * 2.0 + uTime * 0.42) * 0.011
-                    + cos(angU * 2.0 - angV * 2.0 - uTime * 0.30) * 0.008;
-
-      float waveSample = (texture(uWaveTex, vec2(fract(u), fract(v))).r - 0.5) * 0.38 * uRippleAmp;
-
-      foldVal = dispFlute + waveSample;
-      float baseR = max(0.12, rad + dispFlute + organic + waveSample);
-
-      vec3 rawDir = N * rotEll.x + B * rotEll.y;
-      vec3 unitDir = normalize(rawDir);
-
-      // C-infinity smooth softplus anti-pinch softening (zero derivative kinks or crease lines!)
-      float kRaw = dot(unitDir, curvVec);
-      float kappaIn = 0.5 * (kRaw + sqrt(kRaw * kRaw + 0.85));
-      float antiPinch = 1.0 / (1.0 + kappaIn * baseR * 0.42);
-      vec3 offset = rawDir * (baseR * antiPinch);
-      vec3 worldP = cPos + offset;
-
-      vec3 toCenter = normalize(-cPos + vec3(1e-5));
-      innerMask = smoothstep(-0.1, 0.8, dot(unitDir, toCenter));
-
-      return worldP;
-    }
-
-    void main() {
-      float innerMask, foldVal;
-      vec3 pos = evalSurface(aUV.x, aUV.y, innerMask, foldVal);
-
-      float du = 0.0026;
-      float dv = 0.0052;
-      float tmp1, tmp2;
-      vec3 pU1 = evalSurface(aUV.x + du, aUV.y, tmp1, tmp2);
-      vec3 pU0 = evalSurface(aUV.x - du, aUV.y, tmp1, tmp2);
-      vec3 pV1 = evalSurface(aUV.x, aUV.y + dv, tmp1, tmp2);
-      vec3 pV0 = evalSurface(aUV.x, aUV.y - dv, tmp1, tmp2);
-
-      vec3 n = normalize(cross(pU1 - pU0, pV1 - pV0));
-
-      vec3 cPos, fh; float r0, f0;
-      sampleSpine(aUV.x, cPos, r0, fh, f0);
-      if (dot(n, pos - cPos) < 0.0) n = -n;
-
-      vWorldPos = pos;
-      vNormal = n;
-      vInnerMask = innerMask;
-      vCurvCrevice = clamp(-foldVal * 5.0, 0.0, 1.0);
-
-      gl_Position = uViewProj * vec4(pos, 1.0);
-    }`;
-
-    // Fragment Shader: Photorealistic Pure Monochrome Liquid Chrome with Multi-Layer Studio Reflections,
-    // Simulated Double-Bounce Inner-Cavity Reflections, Physical Fresnel & ACES Filmic Tone Mapping
-    const FS_CHROME_MESH = `#version 300 es
-    precision highp float;
-
-    in vec3 vWorldPos;
-    in vec3 vNormal;
-    in float vInnerMask;
-    in float vCurvCrevice;
-
-    uniform vec3 uCamPos;
-    uniform samplerCube uStudioCube;
-    uniform float uLightRot;
-    uniform float uChromeExposure;
-    uniform float uTime;
-
-    out vec4 fragColor;
-
-    vec3 rotY(vec3 v, float a) {
-      float c = cos(a), s = sin(a);
-      return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
-    }
-
-    vec3 sampleHDR(vec3 dir, float lod) {
-      vec3 enc = textureLod(uStudioCube, normalize(rotY(dir, uLightRot)), lod).rgb;
-      // Exact inverse of soft HDR compression from baker
-      return enc / max(1.0 - enc * 0.35, 0.08);
-    }
-
-    vec3 acesToneMap(vec3 x) {
-      const float a = 2.51;
-      const float b = 0.03;
-      const float c = 2.43;
-      const float d = 0.59;
-      const float e = 0.14;
-      return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
-    }
-
-    float hash12(vec2 p) {
-      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-      p3 += dot(p3, p3.yzx + 33.33);
-      return fract((p3.x + p3.y) * p3.z);
-    }
-
-    void main() {
-      vec3 N = normalize(vNormal);
-      vec3 V = normalize(uCamPos - vWorldPos);
-      float ndv = clamp(dot(N, V), 0.0, 1.0);
-
-      vec3 R = reflect(-V, N);
-
-      // 1. Primary mirror studio reflection + subtle silky clearcoat sheen
-      vec3 envMirror = sampleHDR(R, 0.0);
-      vec3 envSheen  = sampleHDR(R, 2.2);
-      vec3 envPrimary = mix(envMirror, envSheen, 0.09);
-
-      // 2. Simulated Double-Bounce Inner-Cavity Self-Reflection
-      // Inside the central hollow (vInnerMask -> 1), rays bounce off the opposite inner chrome wall!
-      vec3 oppNormal = normalize(-vWorldPos + N * 0.35);
-      vec3 R2 = reflect(R, oppNormal);
-      vec3 envBounce = sampleHDR(R2, 0.6) * 0.78;
-      // Blend primary + inner self-reflection based on cavity facing & ray pointing inward
-      float inwardRay = smoothstep(0.25, -0.55, dot(R, normalize(vWorldPos)));
-      float bounceMix = vInnerMask * inwardRay * 0.78;
-      vec3 refl = mix(envPrimary, envBounce, bounceMix);
-
-      // 3. Pure Monochrome Platinum / Liquid Mercury Fresnel (ZERO yellow!)
-      // uChromeExposure: 0.0 smoked obsidian chrome <-> 0.62 studio mercury <-> 1.0 high-key silver
-      float f0Base = mix(0.42, 0.96, uChromeExposure);
-      vec3 F0 = vec3(f0Base * 0.985, f0Base * 0.992, f0Base * 1.00);
-      vec3 fresnel = F0 + (1.0 - F0) * pow(1.0 - ndv, 4.5);
-
-      // Crevice ambient occlusion deepens liquid folds & inner void walls cleanly
-      float ao = 1.0 - vInnerMask * 0.28 - vCurvCrevice * 0.22;
-      ao = clamp(ao, 0.42, 1.0);
-
-      vec3 hdr = refl * fresnel * ao;
-
-      // Crisp pure-silver grazing edge separation so dark curves pop cleanly off #000000
-      float rim = pow(1.0 - ndv, 4.8);
-      hdr += vec3(0.32, 0.34, 0.38) * rim * (0.45 + 0.55 * uChromeExposure);
-
-      // Exposure calibration + Filmic ACES tone mapping + sRGB gamma
-      float expGain = mix(0.68, 1.38, uChromeExposure);
-      vec3 col = acesToneMap(hdr * expGain);
-      col = pow(col, vec3(1.0 / 2.2));
-
-      // 1-LSB dithering eliminates any 8-bit gradient banding in dark obsidian chrome
-      float dither = (hash12(gl_FragCoord.xy + fract(uTime) * 41.0) - 0.5) / 255.0;
-      col = clamp(col + dither, 0.0, 1.0);
-
-      fragColor = vec4(col, 1.0);
-    }`;
-
-    // =========================================================================
-    // 5. HARDWARE-MSAA WEBGL2 RENDERER (LOCKED 60-120 FPS ON MOBILE & DESKTOP)
-    // =========================================================================
-    class ChromeMeshRenderer {
-      constructor(canvas, physics) {
-        this.canvas = canvas;
-        this.physics = physics;
-
-        const gl = canvas.getContext('webgl2', {
-          antialias: true,  // Hardware 4x MSAA -> razor-sharp, silky silhouettes with ZERO weird edges!
-          alpha: false,
-          depth: true,
-          stencil: false,
-          powerPreference: 'high-performance'
-        });
-        if (!gl) throw new Error('WebGL2 not supported');
-        this.gl = gl;
-
-        this.progBake = this.createProgram(VS_QUAD, FS_BAKE_STUDIO_CUBE);
-        this.progMesh = this.createProgram(VS_CHROME_MESH, FS_CHROME_MESH);
-
-        this.studioCube = this.bakeStudioCubemap();
-        this.waveTex = this.createWaveTexture();
-        this.buildMeshGeometry();
-
-        const p = this.progMesh;
-        const loc = (n) => gl.getUniformLocation(p, n);
-        this.uMesh = {
-          uViewProj: loc('uViewProj'),
-          uSpinePos: loc('uSpinePos'),
-          uSpineMeta: loc('uSpineMeta'),
-          uWaveTex: loc('uWaveTex'),
-          uTime: loc('uTime'),
-          uFluteAmp: loc('uFluteAmp'),
-          uFluteFreq: loc('uFluteFreq'),
-          uFlutePhase: loc('uFlutePhase'),
-          uRippleAmp: loc('uRippleAmp'),
-          uCamPos: loc('uCamPos'),
-          uStudioCube: loc('uStudioCube'),
-          uLightRot: loc('uLightRot'),
-          uChromeExposure: loc('uChromeExposure')
-        };
-
-        this.spinePosBuf = new Float32Array(NUM_SPINE * 4);
-        this.spineMetaBuf = new Float32Array(NUM_SPINE * 4);
-
-        gl.enable(gl.DEPTH_TEST);
-        gl.depthFunc(gl.LEQUAL);
-        gl.clearColor(0.0, 0.0, 0.0, 1.0);
-
-        this.resize();
-      }
-
-      compile(type, src) {
-        const gl = this.gl;
-        const sh = gl.createShader(type);
-        gl.shaderSource(sh, src);
-        gl.compileShader(sh);
-        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-          const log = gl.getShaderInfoLog(sh);
-          gl.deleteShader(sh);
-          throw new Error('Shader compile error: ' + log);
-        }
-        return sh;
-      }
-
-      createProgram(vsSrc, fsSrc) {
-        const gl = this.gl;
-        const p = gl.createProgram();
-        const vs = this.compile(gl.VERTEX_SHADER, vsSrc);
-        const fs = this.compile(gl.FRAGMENT_SHADER, fsSrc);
-        gl.attachShader(p, vs);
-        gl.attachShader(p, fs);
-        gl.linkProgram(p);
-        gl.deleteShader(vs);
-        gl.deleteShader(fs);
-        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-          throw new Error('Program link error: ' + gl.getProgramInfoLog(p));
-        }
-        return p;
-      }
-
-      bakeStudioCubemap() {
-        const gl = this.gl;
-        const cube = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_CUBE_MAP, cube);
-        for (let f = 0; f < 6; f++) {
-          gl.texImage2D(
-            gl.TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, gl.RGBA8,
-            CUBE_SIZE, CUBE_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, null
-          );
-        }
-        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
-
-        const fbo = gl.createFramebuffer();
-        const emptyVao = gl.createVertexArray();
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-        gl.viewport(0, 0, CUBE_SIZE, CUBE_SIZE);
-        gl.useProgram(this.progBake);
-        gl.bindVertexArray(emptyVao);
-        const uFace = gl.getUniformLocation(this.progBake, 'uFace');
-
-        for (let f = 0; f < 6; f++) {
-          gl.framebufferTexture2D(
-            gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
-            gl.TEXTURE_CUBE_MAP_POSITIVE_X + f, cube, 0
-          );
-          gl.uniform1i(uFace, f);
-          gl.drawArrays(gl.TRIANGLES, 0, 3);
-        }
-
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.bindTexture(gl.TEXTURE_CUBE_MAP, cube);
-        gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
-        gl.deleteFramebuffer(fbo);
-        gl.deleteVertexArray(emptyVao);
-        return cube;
-      }
-
-      createWaveTexture() {
-        const gl = this.gl;
-        const tex = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, WAVE_U, WAVE_V, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-        return tex;
-      }
-
-      buildMeshGeometry() {
-        const gl = this.gl;
-        const uVerts = MESH_U + 1;
-        const vVerts = MESH_V + 1;
-        const uvs = new Float32Array(uVerts * vVerts * 2);
-
-        let ptr = 0;
-        for (let j = 0; j < vVerts; j++) {
-          const v = j / MESH_V;
-          for (let i = 0; i < uVerts; i++) {
-            uvs[ptr++] = i / MESH_U;
-            uvs[ptr++] = v;
-          }
-        }
-
-        const indices = new Uint32Array(MESH_U * MESH_V * 6);
-        let idx = 0;
-        for (let j = 0; j < MESH_V; j++) {
-          for (let i = 0; i < MESH_U; i++) {
-            const a = j * uVerts + i;
-            const b = a + 1;
-            const c = a + uVerts;
-            const d = c + 1;
-            indices[idx++] = a; indices[idx++] = c; indices[idx++] = b;
-            indices[idx++] = b; indices[idx++] = c; indices[idx++] = d;
-          }
-        }
-        this.indexCount = indices.length;
-
-        this.vao = gl.createVertexArray();
-        gl.bindVertexArray(this.vao);
-
-        const vbo = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-        gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
-        gl.enableVertexAttribArray(0);
-        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-
-        const ebo = gl.createBuffer();
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-
-        gl.bindVertexArray(null);
-      }
-
-      resize() {
-        const rect = this.canvas.getBoundingClientRect();
-        const cssW = Math.max(1, rect.width || window.innerWidth);
-        const cssH = Math.max(1, rect.height || window.innerHeight);
-        const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
-        this.width = Math.max(1, Math.floor(cssW * dpr));
-        this.height = Math.max(1, Math.floor(cssH * dpr));
-        this.canvas.width = this.width;
-        this.canvas.height = this.height;
-      }
-
-      render() {
-        const gl = this.gl;
-        const ph = this.physics;
-        const u = this.uMesh;
-
-        for (let i = 0; i < NUM_SPINE; i++) {
-          const n = ph.nodes[i];
-          const o = i * 4;
-          this.spinePosBuf[o] = n.x;
-          this.spinePosBuf[o + 1] = n.y;
-          this.spinePosBuf[o + 2] = n.z;
-          this.spinePosBuf[o + 3] = n.rad;
-
-          this.spineMetaBuf[o] = n.nx;
-          this.spineMetaBuf[o + 1] = n.ny;
-          this.spineMetaBuf[o + 2] = n.nz;
-          this.spineMetaBuf[o + 3] = n.flat;
-        }
-
-        // Upload tiny 40x20 2D fluid wave heightfield
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, this.waveTex);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, WAVE_U, WAVE_V, gl.RGBA, gl.UNSIGNED_BYTE, ph.waveTexBytes);
-
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.studioCube);
-
-        const aspect = this.width / Math.max(1, this.height);
-        const proj = mat4Perspective(ph.cam.fovRad, aspect, 0.1, 30.0);
-        const view = mat4LookAt(ph.cam.pos, [0, 0, 0], [0, 1, 0]);
-        const viewProj = mat4Mul(proj, view);
-        const lightRot = ph.lightRigAngle + (ph.params.lightDeg * Math.PI) / 180;
-
-        gl.viewport(0, 0, this.width, this.height);
-        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-
-        gl.useProgram(this.progMesh);
-        gl.uniformMatrix4fv(u.uViewProj, false, viewProj);
-        gl.uniform4fv(u.uSpinePos, this.spinePosBuf);
-        gl.uniform4fv(u.uSpineMeta, this.spineMetaBuf);
-        gl.uniform1i(u.uWaveTex, 0);
-        gl.uniform1i(u.uStudioCube, 1);
-        gl.uniform1f(u.uTime, ph.time);
-        gl.uniform1f(u.uFluteAmp, ph.fluteAmp);
-        gl.uniform1f(u.uFluteFreq, ph.fluteFreq);
-        gl.uniform1f(u.uFlutePhase, ph.flutePhase);
-        gl.uniform1f(u.uRippleAmp, ph.params.ripple);
-        gl.uniform3fv(u.uCamPos, ph.cam.pos);
-        gl.uniform1f(u.uLightRot, lightRot);
-        gl.uniform1f(u.uChromeExposure, ph.params.chrome);
-
-        gl.bindVertexArray(this.vao);
-        gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_INT, 0);
-      }
-    }
-
-    // =========================================================================
-    // 6. BOOTSTRAP, INTERACTION & MONOCHROME SCI-FI HUD
-    // =========================================================================
     const canvas = document.getElementById('gl-canvas');
     const cursorRing = document.getElementById('cursor-ring');
     const paramDeck = document.getElementById('param-deck');
+    const toastEl = document.getElementById('toast');
+
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1900);
+    }
 
     const physics = new LiquidChromePhysics();
-    let renderer;
+    physics.params.material = 0;
+    physics.params.lightRig = 0;
 
+    let renderer;
     try {
-      renderer = new ChromeMeshRenderer(canvas, physics);
+      renderer = new ChromeSceneRenderer(canvas, physics);
     } catch (err) {
       console.error(err);
       document.getElementById('fallback').classList.add('show');
-      return;
+      throw err;
     }
 
-    const debugState = { form: '', seed: '', fps: 60, deform: 0, flux: 0 };
+    const cameraReflector = new CameraReflector(renderer.gl);
+
+    const debugState = {
+      form: '',
+      seed: '',
+      fps: 60,
+      deform: 0,
+      flux: 0,
+      material: MATERIALS[0],
+      lightRig: LIGHT_RIGS[0],
+      timeScale: 1.0
+    };
     window.__HG01__ = debugState;
 
-    function applyNewSeed(isInitial = false) {
+    function applyNewSeed(isInitial = false, withShockwave = false) {
       const seed = createSeed();
       const sc = generateSculpture(seed);
       physics.loadSculpture(sc, isInitial);
+      if (withShockwave) {
+        physics.triggerShockwave([0, 0, 0], 1.15);
+      }
       debugState.form = sc.name;
       debugState.seed = '0x' + seed.toString(16).toUpperCase().padStart(6, '0').slice(0, 6);
+      if (!isInitial) {
+        Haptics.reform();
+        showToast(sc.name.replace('_', ' '));
+      }
     }
 
+    const motion = new MotionController({
+      onShake: () => {
+        applyNewSeed(false, true);
+        showToast('SHAKE REFORM · ' + debugState.form.replace('_', ' '));
+      }
+    });
+
+    // Collapse param deck by default on mobile so full canvas shines
     if (window.innerWidth < 680) {
       paramDeck.classList.add('collapsed');
     }
 
     applyNewSeed(true);
 
+    // --- Sliders ---
     function bindSlider(sliderId, valueId, key, formatter) {
       const el = document.getElementById(sliderId);
       const out = document.getElementById(valueId);
@@ -2061,32 +744,148 @@
       sync();
     }
 
+    let baseLightDeg = 0;
+    const sLight = document.getElementById('s-light');
+    const vLight = document.getElementById('v-light');
+    sLight.addEventListener('input', () => {
+      baseLightDeg = parseFloat(sLight.value);
+      vLight.textContent = String(Math.round(baseLightDeg)).padStart(3, '0') + '°';
+    });
+
     bindSlider('s-memory', 'v-memory', 'memory', (v) => v.toFixed(2));
     bindSlider('s-viscosity', 'v-viscosity', 'viscosity', (v) => v.toFixed(2));
     bindSlider('s-tension', 'v-tension', 'tension', (v) => v.toFixed(2));
     bindSlider('s-ripple', 'v-ripple', 'ripple', (v) => v.toFixed(2));
     bindSlider('s-chrome', 'v-chrome', 'chrome', (v) => v.toFixed(2));
-    bindSlider('s-light', 'v-light', 'lightDeg', (v) => String(Math.round(v)).padStart(3, '0') + '°');
 
-    const modeButtons = document.querySelectorAll('.mode-btn');
+    // --- Material & Studio Rig Segmented Selectors ---
+    const matBtns = document.querySelectorAll('#mat-group .seg-btn');
+    const vMaterial = document.getElementById('v-material');
+    function selectMaterial(idx) {
+      const m = ((idx % MATERIALS.length) + MATERIALS.length) % MATERIALS.length;
+      renderer.setMaterial(m);
+      physics.params.material = m;
+      vMaterial.textContent = MATERIALS[m];
+      debugState.material = MATERIALS[m];
+      matBtns.forEach((b) => b.classList.toggle('active', Number(b.dataset.mat) === m));
+      Haptics.tap();
+      showToast('MATERIAL · ' + MATERIALS[m]);
+    }
+    matBtns.forEach((b) => b.addEventListener('click', () => selectMaterial(Number(b.dataset.mat))));
+
+    const rigBtns = document.querySelectorAll('#rig-group .seg-btn');
+    const vRig = document.getElementById('v-rig');
+    function selectLightRig(idx) {
+      const r = ((idx % LIGHT_RIGS.length) + LIGHT_RIGS.length) % LIGHT_RIGS.length;
+      renderer.setLightRig(r);
+      physics.params.lightRig = r;
+      vRig.textContent = LIGHT_RIGS[r];
+      debugState.lightRig = LIGHT_RIGS[r];
+      rigBtns.forEach((b) => b.classList.toggle('active', Number(b.dataset.rig) === r));
+      Haptics.tap();
+      showToast('STUDIO RIG · ' + LIGHT_RIGS[r]);
+    }
+    rigBtns.forEach((b) => b.addEventListener('click', () => selectLightRig(Number(b.dataset.rig))));
+
+    // --- Mode Buttons ---
+    const modeButtons = document.querySelectorAll('.mode-btn[data-mode]');
     function setMode(mode) {
       physics.pointer.mode = mode;
       modeButtons.forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+      Haptics.tap();
+      const labels = { touch: 'TOUCH & RIPPLE', pull: 'PULL & SCULPT', vortex: 'MAGNETIC VORTEX', orbit: '3D ORBIT' };
+      if (labels[mode]) showToast(labels[mode]);
     }
     modeButtons.forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 
+    // --- Top Actions & Toy Toggles ---
     const btnParams = document.getElementById('btn-params');
     function syncParamsBtn() {
       btnParams.classList.toggle('active', !paramDeck.classList.contains('collapsed'));
     }
     syncParamsBtn();
 
+    const btnCamera = document.getElementById('btn-camera');
+    const btnCamFlip = document.getElementById('btn-cam-flip');
+    btnCamera.addEventListener('click', async () => {
+      const ok = await cameraReflector.toggle();
+      btnCamera.classList.toggle('active', cameraReflector.active);
+      btnCamFlip.classList.toggle('hidden', !cameraReflector.active);
+      Haptics.tap();
+      if (cameraReflector.active) {
+        showToast('AR MIRROR CHROME ACTIVE');
+      } else if (!ok && cameraReflector.error) {
+        showToast('CAMERA UNAVAILABLE');
+      } else {
+        showToast('STUDIO REFLECTION');
+      }
+    });
+
+    btnCamFlip.addEventListener('click', async () => {
+      await cameraReflector.flipFacing();
+      Haptics.tap();
+      showToast(cameraReflector.facingMode === 'environment' ? 'REAR CAMERA' : 'FRONT CAMERA');
+    });
+
+    const btnTime = document.getElementById('btn-time');
+    const iconTime = document.getElementById('icon-time');
+    function syncTimeUI() {
+      const ts = physics.timeScale;
+      debugState.timeScale = ts;
+      btnTime.classList.toggle('active', ts < 0.99);
+      if (ts === 0) {
+        // Lucide: play (press to resume)
+        iconTime.innerHTML = '<polygon points="6 3 20 12 6 21 6 3"/>';
+        showToast('FROZEN · ORBIT TO INSPECT');
+      } else if (ts < 0.5) {
+        // Lucide: gauge (slow-mo)
+        iconTime.innerHTML = '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>';
+        showToast('BULLET TIME · 0.15×');
+      } else {
+        // Lucide: snowflake (press to slow/freeze)
+        iconTime.innerHTML = '<line x1="2" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="22"/><path d="m20 16-4-4 4-4"/><path d="m4 8 4 4-4 4"/><path d="m16 4-4 4-4-4"/><path d="m8 20 4-4 4 4"/>';
+        showToast('REAL-TIME · 1.0×');
+      }
+    }
+    btnTime.addEventListener('click', () => {
+      physics.cycleTimeScale();
+      Haptics.freeze();
+      syncTimeUI();
+    });
+
+    const btnAutoMorph = document.getElementById('btn-automorph');
+    btnAutoMorph.addEventListener('click', () => {
+      const on = physics.toggleAutoMorph();
+      physics.onAutoReform = () => applyNewSeed(false, false);
+      btnAutoMorph.classList.toggle('active', on);
+      Haptics.tap();
+      showToast(on ? 'AUTO-MORPH GALLERY ON' : 'AUTO-MORPH OFF');
+    });
+
+    const btnGyro = document.getElementById('btn-gyro');
+    btnGyro.addEventListener('click', async () => {
+      const on = await motion.toggle();
+      btnGyro.classList.toggle('active', on);
+      Haptics.tap();
+      showToast(on ? 'GYRO TILT & SHAKE ACTIVE' : (motion.supported ? 'GYRO OFF' : 'GYRO NOT SUPPORTED'));
+    });
+
     document.getElementById('btn-reform').addEventListener('click', () => applyNewSeed(false));
     document.getElementById('btn-new-seed').addEventListener('click', () => applyNewSeed(false));
-    document.getElementById('btn-reset-form').addEventListener('click', () => physics.resetPlasticMemory());
+    document.getElementById('btn-reset-form').addEventListener('click', () => {
+      physics.resetPlasticMemory();
+      Haptics.tap();
+      showToast('MEMORY RESET');
+    });
+    document.getElementById('btn-shockwave').addEventListener('click', () => {
+      physics.triggerShockwave([0, 0, 0], 1.15);
+      Haptics.shockwave();
+      showToast('SHOCKWAVE');
+    });
     btnParams.addEventListener('click', () => { paramDeck.classList.toggle('collapsed'); syncParamsBtn(); });
     document.getElementById('btn-hud').addEventListener('click', () => document.body.classList.toggle('hud-hidden'));
 
+    // --- Keyboard Shortcuts ---
     window.addEventListener('keydown', (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       if (e.code === 'Space' || e.key === 'r' || e.key === 'R') {
@@ -2097,15 +896,33 @@
       } else if (e.key === 'p' || e.key === 'P') {
         paramDeck.classList.toggle('collapsed');
         syncParamsBtn();
+      } else if (e.key === 'f' || e.key === 'F') {
+        physics.cycleTimeScale();
+        syncTimeUI();
+      } else if (e.key === 'x' || e.key === 'X') {
+        physics.triggerShockwave([0, 0, 0], 1.15);
+      } else if (e.key === 'a' || e.key === 'A') {
+        btnAutoMorph.click();
+      } else if (e.key === 'c' || e.key === 'C') {
+        btnCamera.click();
+      } else if (e.key === 'g' || e.key === 'G') {
+        btnGyro.click();
+      } else if (e.key === 'm' || e.key === 'M') {
+        selectMaterial((physics.params.material || 0) + 1);
+      } else if (e.key === 'l' || e.key === 'L') {
+        selectLightRig((physics.params.lightRig || 0) + 1);
       } else if (e.key === '1') {
         setMode('touch');
       } else if (e.key === '2') {
         setMode('pull');
       } else if (e.key === '3') {
+        setMode('vortex');
+      } else if (e.key === '4') {
         setMode('orbit');
       }
     });
 
+    // --- Multi-Touch Pointer, Pinch-Zoom, Double-Tap Shockwave & Long-Press Vortex ---
     function toNDC(clientX, clientY) {
       const rect = canvas.getBoundingClientRect();
       return [
@@ -2116,11 +933,27 @@
 
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    // Multi-touch tracking for smooth mobile pinch-to-zoom + two-finger orbit
     const activeTouches = new Map();
     let pinchLastDist = 0;
     let pinchLastMid = null;
     let isPinching = false;
+
+    let lastTapTime = 0;
+    let lastTapPos = [0, 0];
+    let longPressTimer = null;
+    let pointerDownPos = [0, 0];
+    let longPressVortexActive = false;
+
+    function clearLongPress() {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+      if (longPressVortexActive) {
+        longPressVortexActive = false;
+        physics.setVortex(false);
+      }
+    }
 
     function getPinchMetrics() {
       const pts = Array.from(activeTouches.values());
@@ -2135,11 +968,11 @@
     canvas.addEventListener('pointerdown', (e) => {
       canvas.setPointerCapture(e.pointerId);
       activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
       const ptr = physics.pointer;
 
-      // Two fingers down -> switch cleanly into pinch-zoom & two-finger orbit!
+      // Two fingers -> smooth mobile pinch-zoom + two-finger 3D orbit
       if (activeTouches.size >= 2) {
+        clearLongPress();
         isPinching = true;
         ptr.down = false;
         ptr.grabIdx = -1;
@@ -2155,14 +988,44 @@
       ptr.active = true;
       ptr.down = true;
       ptr.button = e.button;
+      pointerDownPos = [e.clientX, e.clientY];
       canvas.classList.add('dragging');
+
+      // Double-tap anywhere -> detonate radial liquid shockwave!
+      const now = performance.now();
+      const tapDist = Math.hypot(e.clientX - lastTapPos[0], e.clientY - lastTapPos[1]);
+      if (now - lastTapTime < 310 && tapDist < 42 && e.button === 0 && ptr.mode !== 'orbit') {
+        const hit = physics.hitTestPointer(nx, ny);
+        const blastPos = hit.hit ? hit.pos : [0, 0, 0];
+        physics.triggerShockwave(blastPos, 1.15);
+        Haptics.shockwave();
+        showToast('SHOCKWAVE');
+        lastTapTime = 0;
+        return;
+      }
+      lastTapTime = now;
+      lastTapPos = [e.clientX, e.clientY];
+
+      // In frozen bullet-time mode, dragging orbits the frozen sculpture automatically!
+      if (physics.timeScale === 0 && e.button === 0) {
+        return;
+      }
+
+      if (ptr.mode === 'vortex' && e.button === 0 && !e.shiftKey) {
+        const ray = physics.getRayFromNDC(nx, ny);
+        const d = physics.cam.dist;
+        physics.setVortex(true, [ray.ox + ray.dx * d, ray.oy + ray.dy * d, ray.oz + ray.dz * d], 1.2);
+        Haptics.tap();
+        return;
+      }
 
       if (ptr.mode !== 'orbit' && e.button === 0 && !e.shiftKey) {
         const hit = physics.hitTestPointer(nx, ny);
         if (hit.hit) {
           ptr.grabIdx = hit.idx;
           ptr.grabDepth = hit.t;
-          physics.injectWaveImpulse(hit.idx / NUM_SPINE, hit.vNorm, -0.14);
+          physics.injectWaveImpulse(hit.idx / NUM_SPINE, hit.vNorm, -0.15);
+          Haptics.tap();
         } else {
           const ray = physics.getRayFromNDC(nx, ny);
           let bestIdx = -1, bestDist = 1.6, bestDepth = physics.cam.dist;
@@ -2177,6 +1040,21 @@
           ptr.grabIdx = bestIdx;
           ptr.grabDepth = bestDepth;
         }
+
+        // Long-press in Touch mode engages swirling magnetic vortex!
+        if (ptr.mode === 'touch') {
+          clearLongPress();
+          longPressTimer = setTimeout(() => {
+            if (ptr.down && !isPinching) {
+              longPressVortexActive = true;
+              const ray = physics.getRayFromNDC(ptr.ndcX, ptr.ndcY);
+              const d = ptr.grabDepth || physics.cam.dist;
+              physics.setVortex(true, [ray.ox + ray.dx * d, ray.oy + ray.dy * d, ray.oz + ray.dz * d], 1.15);
+              Haptics.shockwave();
+              showToast('MAGNETIC VORTEX');
+            }
+          }, 420);
+        }
       }
     });
 
@@ -2185,7 +1063,6 @@
         activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       }
 
-      // Handle smooth two-finger pinch-zoom + two-finger orbit on mobile!
       if (isPinching && activeTouches.size >= 2) {
         const m = getPinchMetrics();
         if (pinchLastDist > 10 && m.dist > 10) {
@@ -2204,6 +1081,11 @@
         return;
       }
 
+      if (longPressTimer && Math.hypot(e.clientX - pointerDownPos[0], e.clientY - pointerDownPos[1]) > 14) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+
       const ptr = physics.pointer;
       const [nx, ny] = toNDC(e.clientX, e.clientY);
 
@@ -2213,9 +1095,15 @@
         ptr.velNdcX = lerp(ptr.velNdcX, dx, 0.55);
         ptr.velNdcY = lerp(ptr.velNdcY, dy, 0.55);
 
-        if (ptr.down && (ptr.mode === 'orbit' || ptr.button === 2 || e.shiftKey)) {
+        const shouldOrbit =
+          ptr.down && (ptr.mode === 'orbit' || ptr.button === 2 || e.shiftKey || physics.timeScale === 0);
+        if (shouldOrbit) {
           physics.cam.targetYaw -= dx * 2.4;
           physics.cam.targetPitch = clamp(physics.cam.targetPitch - dy * 1.9, -1.25, 1.25);
+        } else if (ptr.down && (ptr.mode === 'vortex' || longPressVortexActive)) {
+          const ray = physics.getRayFromNDC(nx, ny);
+          const d = ptr.grabDepth || physics.cam.dist;
+          physics.setVortex(true, [ray.ox + ray.dx * d, ray.oy + ray.dy * d, ray.oz + ray.dz * d], 1.2);
         }
       }
 
@@ -2241,9 +1129,12 @@
         pinchLastMid = null;
       }
       if (activeTouches.size === 0) {
-        const ptr = physics.pointer;
-        ptr.down = false;
-        ptr.grabIdx = -1;
+        clearLongPress();
+        if (physics.pointer.mode === 'vortex') {
+          physics.setVortex(false);
+        }
+        physics.pointer.down = false;
+        physics.pointer.grabIdx = -1;
         canvas.classList.remove('dragging');
       }
     }
@@ -2257,7 +1148,6 @@
       }
     });
 
-    // Prevent browser page zoom on iOS Safari gesture events while pinching canvas
     canvas.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
     canvas.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
 
@@ -2268,9 +1158,7 @@
 
     window.addEventListener('resize', () => renderer.resize());
 
-    // =========================================================================
-    // 7. LOCKED 60-120 FPS MAIN LOOP
-    // =========================================================================
+    // --- Locked 60-120 FPS Main Loop ---
     let lastTime = performance.now();
     let fpsAccum = 0;
     let fpsFrames = 0;
@@ -2286,10 +1174,18 @@
       lastTime = now;
       const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
 
+      // Update mobile sensors (gyroscope tilt slosh + subtle reflection sweep)
+      const { tiltX, tiltY } = motion.update(dt);
+      physics.setTilt(tiltX, tiltY);
+      physics.params.lightDeg = baseLightDeg + tiltX * 42.0;
+
+      // Update live AR camera reflection texture if active
+      cameraReflector.update(dt);
+
       const aspect = renderer.width / Math.max(1, renderer.height);
       physics.updateCamera(dt, aspect);
       physics.step(dt);
-      renderer.render();
+      renderer.render(cameraReflector);
 
       if (physics.pointer.active) {
         cursorRing.classList.toggle('contact', physics.pointer.hit || physics.pointer.down);
@@ -2307,7 +1203,6 @@
     }
 
     requestAnimationFrame(frame);
-  })();
   </script>
 </body>
 </html>
