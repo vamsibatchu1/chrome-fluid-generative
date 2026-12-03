@@ -1439,99 +1439,99 @@
       return                normalize(vec3(-st.x, -st.y, -1.0));
     }
 
-    // Pole-free rounded-rectangle studio softbox with velvety diffuser gradient
+    // Pole-free superelliptical rounded studio softbox (ZERO sharp 90-degree box corners!)
     float softbox(vec3 d, vec3 c, vec3 u, vec3 v, float wu, float wv, float feather) {
       float facing = dot(d, c);
       if (facing <= 0.04) return 0.0;
       vec2 q = vec2(dot(d, u), dot(d, v)) / (0.34 + facing * 0.66);
-      vec2 b = vec2(wu, wv);
+      float cornerR = min(wu, wv) * 0.72;
+      vec2 b = max(vec2(wu, wv) - cornerR, vec2(0.01));
       vec2 p = abs(q) - b;
-      float dist = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0);
+      float dist = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0) - cornerR;
       float mask = smoothstep(feather, -feather, dist);
-      vec2 nq = q / (b + 0.14);
-      float grad = pow(clamp(1.0 - 0.42 * dot(nq, nq), 0.25, 1.0), 1.3);
+      vec2 nq = q / (vec2(wu, wv) + 0.12);
+      float grad = pow(clamp(1.0 - 0.36 * dot(nq, nq), 0.28, 1.0), 1.2);
       return mask * grad * smoothstep(0.04, 0.24, facing);
     }
 
     void main() {
       vec3 d = cubeDir(uFace, vUv);
 
-      // Pure pitch-black negative-fill studio tent (~65% obsidian for luxury chrome depth)
-      vec3 col = vec3(0.003, 0.0035, 0.0042);
+      // Deep pitch-black negative-fill studio tent (~70% pure obsidian for crisp chrome contrast)
+      vec3 col = vec3(0.002, 0.0022, 0.0028);
 
-      // Silky dark-platinum studio horizon sweep (gives lush 3D liquid form in shadowed curves)
-      float cyc = exp(-pow((d.y + 0.08) * 3.2, 2.0));
-      col += vec3(0.075, 0.080, 0.088) * cyc * (0.40 + 0.60 * smoothstep(-0.5, 0.85, d.z));
+      // Subtle dark-gunmetal horizon sweep so shadowed curves keep rich 3D volume
+      float cyc = exp(-pow((d.y + 0.08) * 3.4, 2.0));
+      col += vec3(0.042, 0.045, 0.052) * cyc * (0.35 + 0.65 * smoothstep(-0.5, 0.85, d.z));
 
-      // ONE delicate sleek silver studio horizon rim ribbon (gives refined liquid contour lines without clutter!)
-      float rimBand = exp(-pow((d.y + 0.34) * 26.0, 2.0)) * smoothstep(-0.20, 0.65, d.z);
-      col += vec3(0.88, 0.91, 0.96) * rimBand * 0.88;
+      // Delicate curved horizon rim ribbon for sleek liquid contour lines
+      float rimBand = exp(-pow((d.y + 0.36) * 28.0, 2.0)) * smoothstep(-0.15, 0.65, d.z);
+      col += vec3(0.92, 0.94, 0.98) * rimBand * 0.95;
 
-      // 1. HERO OVERHEAD STUDIO SOFTBOX — broad, creamy, uninterrupted liquid-white top crest!
-      vec3 cTop = normalize(vec3(-0.16, 0.84, 0.52));
+      // 1. HERO OVERHEAD STUDIO SOFTBOX — giant creamy curved white crest!
+      vec3 cTop = normalize(vec3(-0.14, 0.85, 0.51));
       vec3 uTop = normalize(cross(vec3(0.0, 0.0, 1.0), cTop));
       vec3 vTop = cross(cTop, uTop);
-      float bTop = softbox(d, cTop, uTop, vTop, 0.62, 0.28, 0.065);
-      col += vec3(0.98, 0.99, 1.00) * bTop * 1.95;
+      float bTop = softbox(d, cTop, uTop, vTop, 0.68, 0.30, 0.085);
+      col += vec3(0.99, 0.995, 1.00) * bTop * 2.45;
 
-      // 2. LOWER-FRONT SWEEPING CRESCENT SOFTBOX (bold sculpted white liquid curve on lower belly)
-      vec3 cLow = normalize(vec3(-0.20, -0.58, 0.79));
+      // 2. LOWER-FRONT SWEEPING CRESCENT SOFTBOX (bold curved white reflection on lower belly)
+      vec3 cLow = normalize(vec3(-0.22, -0.58, 0.78));
       vec3 uLow = normalize(vec3(0.93, -0.20, 0.30));
       vec3 vLow = normalize(cross(cLow, uLow));
       uLow = cross(vLow, cLow);
-      float bLow = softbox(d, cLow, uLow, vLow, 0.56, 0.19, 0.048);
-      // Clean dark oval studio flag inside the lower curve (iconic signature of IMG_0142.jpeg!)
-      float flag = 1.0 - 0.92 * smoothstep(0.13, 0.045, length(vec2(dot(d, uLow) + 0.14, (dot(d, vLow) + 0.02) * 1.75)));
-      col += vec3(0.97, 0.98, 1.00) * bLow * flag * 1.75;
+      float bLow = softbox(d, cLow, uLow, vLow, 0.60, 0.21, 0.065);
+      // Soft dark studio negative-fill ellipse inside lower curve (like IMG_0142.jpeg)
+      float flag = 1.0 - 0.88 * smoothstep(0.15, 0.05, length(vec2(dot(d, uLow) + 0.14, (dot(d, vLow) + 0.02) * 1.7)));
+      col += vec3(0.98, 0.99, 1.00) * bLow * flag * 2.15;
 
       // 3. RIGHT-SIDE CRISP PLATINUM-SILVER RIM SOFTBOX
-      vec3 cRight = normalize(vec3(0.89, 0.14, 0.43));
-      vec3 vRight = normalize(vec3(-0.12, 0.98, -0.09));
+      vec3 cRight = normalize(vec3(0.90, 0.14, 0.41));
+      vec3 vRight = normalize(vec3(-0.12, 0.98, -0.08));
       vec3 uRight = normalize(cross(vRight, cRight));
       vRight = cross(cRight, uRight);
-      float bRight = softbox(d, cRight, uRight, vRight, 0.12, 0.52, 0.036);
-      col += vec3(0.92, 0.96, 1.00) * bRight * 1.80;
+      float bRight = softbox(d, cRight, uRight, vRight, 0.13, 0.54, 0.048);
+      col += vec3(0.93, 0.96, 1.00) * bRight * 2.10;
 
-      // 4. LEFT-SIDE CRISP SILVER EDGE KICKER (100% neutral-cool silver, ZERO yellow!)
-      vec3 cLeft = normalize(vec3(-0.88, 0.10, 0.46));
+      // 4. LEFT-SIDE CRISP SILVER EDGE KICKER (100% monochrome, ZERO yellow!)
+      vec3 cLeft = normalize(vec3(-0.89, 0.12, 0.44));
       vec3 vLeft = normalize(vec3(0.10, 0.99, -0.06));
       vec3 uLeft = normalize(cross(vLeft, cLeft));
       vLeft = cross(cLeft, uLeft);
-      float bLeft = softbox(d, cLeft, uLeft, vLeft, 0.12, 0.46, 0.042);
-      col += vec3(0.95, 0.97, 1.00) * bLeft * 1.45;
+      float bLeft = softbox(d, cLeft, uLeft, vLeft, 0.13, 0.48, 0.052);
+      col += vec3(0.96, 0.98, 1.00) * bLeft * 1.65;
 
-      // 5. BACK-TOP CAVITY SOFTBOX (silky highlights inside central hollow & rear wall)
+      // 5. BACK-TOP CAVITY SOFTBOX (smooth liquid highlights inside central hollow)
       vec3 cBack = normalize(vec3(0.16, 0.58, -0.80));
       vec3 uBack = normalize(cross(vec3(0.0, 1.0, 0.0), cBack));
       vec3 vBack = cross(cBack, uBack);
-      float bBack = softbox(d, cBack, uBack, vBack, 0.50, 0.18, 0.05);
-      col += vec3(0.95, 0.97, 1.00) * bBack * 1.55;
+      float bBack = softbox(d, cBack, uBack, vBack, 0.54, 0.20, 0.075);
+      col += vec3(0.96, 0.98, 1.00) * bBack * 1.80;
 
-      // 6. VELVETY SILVER-GRAY STUDIO GRADIENT CARDS (smooth tonal transitions from white -> silver -> obsidian)
+      // 6. VELVETY SILVER-GRAY GRADIENT CARDS (creamy white -> silver -> obsidian transitions)
       vec3 cFill1 = normalize(vec3(0.42, 0.42, 0.80));
       vec3 uF1 = normalize(cross(vec3(0.0, 1.0, 0.0), cFill1));
       vec3 vF1 = cross(cFill1, uF1);
-      col += vec3(0.34, 0.36, 0.40) * softbox(d, cFill1, uF1, vF1, 0.54, 0.34, 0.28) * 0.58;
+      col += vec3(0.28, 0.30, 0.34) * softbox(d, cFill1, uF1, vF1, 0.56, 0.36, 0.32) * 0.45;
 
       vec3 cFill2 = normalize(vec3(-0.58, -0.22, 0.78));
       vec3 uF2 = normalize(cross(vec3(0.0, 1.0, 0.0), cFill2));
       vec3 vF2 = cross(cFill2, uF2);
-      col += vec3(0.28, 0.30, 0.33) * softbox(d, cFill2, uF2, vF2, 0.48, 0.30, 0.26) * 0.50;
+      col += vec3(0.22, 0.24, 0.27) * softbox(d, cFill2, uF2, vF2, 0.50, 0.32, 0.28) * 0.38;
 
-      // Soft HDR compression into RGBA8
       vec3 enc = col / (1.0 + col * 0.35);
       fragColor = vec4(clamp(enc, 0.0, 1.0), 1.0);
     }`;
 
     // GPU Vertex Shader: C2 Periodic Cubic B-Spline Spine + Exact Closed-Loop Bishop Frame
-    // (ZERO 180-degree frame flips, ZERO u=0/1 seam, glass-smooth analytical surface normals!)
+    // + Curvature-Adaptive Anti-Pinch Softening (ZERO focal cusps, ZERO creases, ZERO seams!)
     const VS_CHROME_MESH = `#version 300 es
     precision highp float;
 
     #define NUM_SPINE 20
     #define TWO_PI 6.28318530718
 
-    layout(location = 0) in vec2 aUV; // u in [0,1], v in [0,1]
+    layout(location = 0) in vec2 aUV;
 
     uniform mat4 uViewProj;
     uniform vec4 uSpinePos[NUM_SPINE];  // xyz = pos, w = rad
@@ -1577,13 +1577,17 @@
       vec3 cPos, frameHint; float rad, flatAmt;
       sampleSpine(u, cPos, rad, frameHint, flatAmt);
 
+      float hU = 0.012;
       vec3 cNext, cPrev, hN, hP; float rN, fN;
-      sampleSpine(u + 0.008, cNext, rN, hN, fN);
-      sampleSpine(u - 0.008, cPrev, rN, hP, fN);
+      sampleSpine(u + hU, cNext, rN, hN, fN);
+      sampleSpine(u - hU, cPrev, rN, hP, fN);
 
       vec3 T = normalize(cNext - cPrev);
+      // Discrete spine curvature vector pointing toward the center of curvature of tight bends
+      float ds = max(length(cNext - cPrev) * 0.5, 1e-4);
+      vec3 curvVec = (cNext + cPrev - 2.0 * cPos) / (ds * ds);
 
-      // Twist-free orthogonal Bishop frame (NEVER flips!)
+      // Twist-free orthogonal Bishop frame
       vec3 N = normalize(frameHint - T * dot(frameHint, T));
       vec3 B = normalize(cross(T, N));
 
@@ -1591,33 +1595,36 @@
       float cv = cos(angV);
       float sv = sin(angV);
 
-      // Seamless periodic sculpted cross-section (zero 2pi->0 jump!)
+      // Seamless periodic sculpted cross-section
       float angU = u * TWO_PI;
       float ct = cos(angU + uFlutePhase), st = sin(angU + uFlutePhase);
-      vec2 ell = vec2(cv * (1.0 + flatAmt * 0.48), sv * (1.0 - flatAmt * 0.28));
+      vec2 ell = vec2(cv * (1.0 + flatAmt * 0.45), sv * (1.0 - flatAmt * 0.24));
       vec2 rotEll = vec2(ct * ell.x - st * ell.y, st * ell.x + ct * ell.y);
 
-      // Subtle, buttery liquid-silk undulations (no harsh crumpling!)
       float flute = sin(angV * uFluteFreq + angU * 2.0 + uFlutePhase) * 0.65
                   + cos(angV * 2.0 - angU * 3.0 + uTime * 0.32) * 0.35;
       float dispFlute = flute * uFluteAmp;
 
-      // Gentle living molten mercury breathing
-      float organic = sin(angU * 3.0 + angV * 2.0 + uTime * 0.42) * 0.012
-                    + cos(angU * 2.0 - angV * 2.0 - uTime * 0.30) * 0.009;
+      float organic = sin(angU * 3.0 + angV * 2.0 + uTime * 0.42) * 0.011
+                    + cos(angU * 2.0 - angV * 2.0 - uTime * 0.30) * 0.008;
 
-      // Real-time 2D liquid-mercury wave heightfield from touch/mouse!
       float waveSample = (texture(uWaveTex, vec2(fract(u), fract(v))).r - 0.5) * 0.38 * uRippleAmp;
 
       foldVal = dispFlute + waveSample;
-      float finalR = max(0.12, rad + dispFlute + organic + waveSample);
+      float baseR = max(0.12, rad + dispFlute + organic + waveSample);
 
-      vec3 offset = (N * rotEll.x + B * rotEll.y) * finalR;
+      vec3 rawDir = N * rotEll.x + B * rotEll.y;
+      vec3 unitDir = normalize(rawDir);
+
+      // Curvature-adaptive anti-pinch softening:
+      // Smoothly prevents inner wall of tight concave bends from ever crossing focal cusp or creasing!
+      float kappaIn = max(0.0, dot(unitDir, curvVec));
+      float antiPinch = 1.0 / (1.0 + kappaIn * baseR * 0.65);
+      vec3 offset = rawDir * (baseR * antiPinch);
       vec3 worldP = cPos + offset;
 
-      // Geometric inner-cavity facing factor (1.0 inside central hole, 0.0 on outer rim)
       vec3 toCenter = normalize(-cPos + vec3(1e-5));
-      innerMask = smoothstep(-0.1, 0.8, dot(normalize(offset), toCenter));
+      innerMask = smoothstep(-0.1, 0.8, dot(unitDir, toCenter));
 
       return worldP;
     }
@@ -1626,7 +1633,6 @@
       float innerMask, foldVal;
       vec3 pos = evalSurface(aUV.x, aUV.y, innerMask, foldVal);
 
-      // Exact analytical tangent-space finite differences -> glass-smooth mirror normals!
       float du = 0.0026;
       float dv = 0.0052;
       float tmp1, tmp2;
@@ -1644,7 +1650,7 @@
       vWorldPos = pos;
       vNormal = n;
       vInnerMask = innerMask;
-      vCurvCrevice = clamp(-foldVal * 5.5, 0.0, 1.0);
+      vCurvCrevice = clamp(-foldVal * 5.0, 0.0, 1.0);
 
       gl_Position = uViewProj * vec4(pos, 1.0);
     }`;
@@ -2085,7 +2091,94 @@
 
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
+    // Multi-touch tracking for smooth mobile pinch-to-zoom + two-finger orbit
+    const activeTouches = new Map();
+    let pinchLastDist = 0;
+    let pinchLastMid = null;
+    let isPinching = false;
+
+    function getPinchMetrics() {
+      const pts = Array.from(activeTouches.values());
+      const a = pts[0], b = pts[1];
+      return {
+        dist: Math.hypot(b.x - a.x, b.y - a.y),
+        midX: (a.x + b.x) * 0.5,
+        midY: (a.y + b.y) * 0.5
+      };
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      const ptr = physics.pointer;
+
+      // Two fingers down -> switch cleanly into pinch-zoom & two-finger orbit!
+      if (activeTouches.size >= 2) {
+        isPinching = true;
+        ptr.down = false;
+        ptr.grabIdx = -1;
+        const m = getPinchMetrics();
+        pinchLastDist = m.dist;
+        pinchLastMid = { x: m.midX, y: m.midY };
+        return;
+      }
+
+      const [nx, ny] = toNDC(e.clientX, e.clientY);
+      ptr.ndcX = nx;
+      ptr.ndcY = ny;
+      ptr.active = true;
+      ptr.down = true;
+      ptr.button = e.button;
+      canvas.classList.add('dragging');
+
+      if (ptr.mode !== 'orbit' && e.button === 0 && !e.shiftKey) {
+        const hit = physics.hitTestPointer(nx, ny);
+        if (hit.hit) {
+          ptr.grabIdx = hit.idx;
+          ptr.grabDepth = hit.t;
+          physics.injectWaveImpulse(hit.idx / NUM_SPINE, hit.vNorm, -0.14);
+        } else {
+          const ray = physics.getRayFromNDC(nx, ny);
+          let bestIdx = -1, bestDist = 1.6, bestDepth = physics.cam.dist;
+          for (let i = 0; i < NUM_SPINE; i++) {
+            const n = physics.nodes[i];
+            const vx = n.x - ray.ox, vy = n.y - ray.oy, vz = n.z - ray.oz;
+            const proj = vx * ray.dx + vy * ray.dy + vz * ray.dz;
+            if (proj <= 0.2) continue;
+            const d = Math.hypot(n.x - (ray.ox + ray.dx * proj), n.y - (ray.oy + ray.dy * proj), n.z - (ray.oz + ray.dz * proj));
+            if (d < bestDist) { bestDist = d; bestIdx = i; bestDepth = proj; }
+          }
+          ptr.grabIdx = bestIdx;
+          ptr.grabDepth = bestDepth;
+        }
+      }
+    });
+
     canvas.addEventListener('pointermove', (e) => {
+      if (activeTouches.has(e.pointerId)) {
+        activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      // Handle smooth two-finger pinch-zoom + two-finger orbit on mobile!
+      if (isPinching && activeTouches.size >= 2) {
+        const m = getPinchMetrics();
+        if (pinchLastDist > 10 && m.dist > 10) {
+          const ratio = pinchLastDist / m.dist;
+          physics.cam.targetDist = clamp(physics.cam.targetDist * Math.pow(ratio, 1.15), 2.4, 8.6);
+        }
+        if (pinchLastMid) {
+          const rect = canvas.getBoundingClientRect();
+          const mdx = (m.midX - pinchLastMid.x) / Math.max(rect.width, 1);
+          const mdy = (m.midY - pinchLastMid.y) / Math.max(rect.height, 1);
+          physics.cam.targetYaw -= mdx * 3.2;
+          physics.cam.targetPitch = clamp(physics.cam.targetPitch + mdy * 2.6, -1.25, 1.25);
+        }
+        pinchLastDist = m.dist;
+        pinchLastMid = { x: m.midX, y: m.midY };
+        return;
+      }
+
       const ptr = physics.pointer;
       const [nx, ny] = toNDC(e.clientX, e.clientY);
 
@@ -2110,61 +2203,42 @@
       cursorRing.classList.add('visible');
     });
 
-    canvas.addEventListener('pointerdown', (e) => {
-      canvas.setPointerCapture(e.pointerId);
-      const ptr = physics.pointer;
-      const [nx, ny] = toNDC(e.clientX, e.clientY);
-      ptr.ndcX = nx;
-      ptr.ndcY = ny;
-      ptr.active = true;
-      ptr.down = true;
-      ptr.button = e.button;
-      canvas.classList.add('dragging');
-
-      if (ptr.mode !== 'orbit' && e.button === 0 && !e.shiftKey) {
-        const hit = physics.hitTestPointer(nx, ny);
-        if (hit.hit) {
-          ptr.grabIdx = hit.idx;
-          ptr.grabDepth = hit.t;
-          physics.injectWaveImpulse(hit.idx / NUM_SPINE, hit.vNorm, -0.14);
-        } else {
-          // Generous nearest-spine grab for effortless mobile touch sculpting
-          const ray = physics.getRayFromNDC(nx, ny);
-          let bestIdx = -1, bestDist = 1.6, bestDepth = physics.cam.dist;
-          for (let i = 0; i < NUM_SPINE; i++) {
-            const n = physics.nodes[i];
-            const vx = n.x - ray.ox, vy = n.y - ray.oy, vz = n.z - ray.oz;
-            const proj = vx * ray.dx + vy * ray.dy + vz * ray.dz;
-            if (proj <= 0.2) continue;
-            const d = Math.hypot(n.x - (ray.ox + ray.dx * proj), n.y - (ray.oy + ray.dy * proj), n.z - (ray.oz + ray.dz * proj));
-            if (d < bestDist) { bestDist = d; bestIdx = i; bestDepth = proj; }
-          }
-          ptr.grabIdx = bestIdx;
-          ptr.grabDepth = bestDepth;
+    function endPointer(e) {
+      if (e && e.pointerId !== undefined) {
+        activeTouches.delete(e.pointerId);
+        if (canvas.hasPointerCapture(e.pointerId)) {
+          canvas.releasePointerCapture(e.pointerId);
         }
       }
-    });
-
-    function endPointer(e) {
-      const ptr = physics.pointer;
-      ptr.down = false;
-      ptr.grabIdx = -1;
-      canvas.classList.remove('dragging');
-      if (e && e.pointerId !== undefined && canvas.hasPointerCapture(e.pointerId)) {
-        canvas.releasePointerCapture(e.pointerId);
+      if (activeTouches.size < 2) {
+        isPinching = false;
+        pinchLastDist = 0;
+        pinchLastMid = null;
+      }
+      if (activeTouches.size === 0) {
+        const ptr = physics.pointer;
+        ptr.down = false;
+        ptr.grabIdx = -1;
+        canvas.classList.remove('dragging');
       }
     }
 
     canvas.addEventListener('pointerup', endPointer);
     canvas.addEventListener('pointercancel', endPointer);
     canvas.addEventListener('pointerleave', () => {
-      physics.pointer.active = false;
-      cursorRing.classList.remove('visible', 'contact');
+      if (activeTouches.size === 0) {
+        physics.pointer.active = false;
+        cursorRing.classList.remove('visible', 'contact');
+      }
     });
+
+    // Prevent browser page zoom on iOS Safari gesture events while pinching canvas
+    canvas.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+    canvas.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
 
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
-      physics.cam.targetDist = clamp(physics.cam.targetDist + e.deltaY * 0.0024, 2.8, 6.8);
+      physics.cam.targetDist = clamp(physics.cam.targetDist + e.deltaY * 0.0028, 2.4, 8.6);
     }, { passive: false });
 
     window.addEventListener('resize', () => renderer.resize());
